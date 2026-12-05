@@ -27,7 +27,7 @@ function formatDate(date: Date | string): string {
 }
 
 /**
- * Dashboard page — matches Figma 03-dashboard1.png / Dashboard() in Figma export.
+ * Dashboard page, matches Figma 03-dashboard1.png / Dashboard() in Figma export.
  * Welcome greeting, quick action tiles (Upload / Compare),
  * recent documents list with real Firestore documents and status badges.
  */
@@ -71,7 +71,7 @@ function DashboardContent() {
         >
           {/* Header */}
           <div style={{ marginBottom: 24 }}>
-            <h1 className="t-h1">Welcome back, {displayName} 👋</h1>
+            <h1 className="t-h1">Welcome back, {displayName} </h1>
             <p className="t-body" style={{ color: 'var(--color-text-secondary)', marginTop: 4 }}>
               Your document workspace.
             </p>

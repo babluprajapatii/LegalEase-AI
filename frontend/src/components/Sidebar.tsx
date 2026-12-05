@@ -9,7 +9,6 @@ import {
   IconDocument,
   IconUpload,
   IconCompare,
-  IconHistory,
   IconSettings,
   IconMenu,
   IconClose,
@@ -20,7 +19,6 @@ const NAV_ITEMS = [
   { href: '/documents', label: 'Documents', icon: IconDocument },
   { href: '/upload', label: 'Upload', icon: IconUpload },
   { href: '/compare', label: 'Compare', icon: IconCompare },
-  { href: '/history', label: 'History', icon: IconHistory },
   { href: '/settings', label: 'Settings', icon: IconSettings },
 ];
 
