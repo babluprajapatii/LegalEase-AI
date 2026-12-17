@@ -1,11 +1,11 @@
 import { randomUUID as uuidv4 } from 'node:crypto';
-import { logger } from '../utils/logging';
+import { formatSafeError, logger } from '../utils/logging';
 import { DocumentMetadata, ProcessingStatus } from '../types';
 import { SecurityValidationResult } from '../shared/types/document';
 import { StorageService } from './storageService';
 import { ExtractionService } from './extractionService';
 import { FirestoreService, ExtendedDocumentMetadata } from './firestoreService';
-import { AIService } from './aiService';
+import { AIService, aiService as sharedAiService } from './aiService';
 import { AnalysisDocumentRecord } from '../types';
 
 export class DocumentService {
@@ -23,7 +23,7 @@ export class DocumentService {
     storageService = new StorageService(),
     extractionService = new ExtractionService(),
     firestoreService = new FirestoreService(),
-    aiService = new AIService(),
+    aiService = sharedAiService,
   ) {
     this.storageService = storageService;
     this.extractionService = extractionService;
@@ -139,10 +139,15 @@ export class DocumentService {
       signedUploadUrl = urlResult.signedUrl;
       storagePath = urlResult.storagePath;
     } catch (error) {
-      logger.warn(
-        'Failed to generate GCS signed upload URL, proceeding with storage path fallback',
-        { error },
-      );
+      logger.warn('Failed to generate GCS signed upload URL', {
+        documentId,
+        error: formatSafeError(error),
+      });
+      if ((process.env.NODE_ENV || 'development') === 'production') {
+        throw new Error(
+          'storage_unavailable: Unable to generate secure Cloud Storage upload URL',
+        );
+      }
       signedUploadUrl = `http://localhost:3001/api/documents/${documentId}/mock-upload`;
     }
 
@@ -264,7 +269,6 @@ export class DocumentService {
         pageCount: extracted.pageCount,
         wordCount: extracted.wordCount,
         chunksCount: extracted.chunks.length,
-        extractedText: extracted.text,
       };
 
       const updatedMetadata = await this.firestoreService.updateDocument(
@@ -284,12 +288,12 @@ export class DocumentService {
 
       return updatedMetadata;
     } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : String(error);
-      logger.error('Document content processing failed', { documentId, error: message });
+      const safeErr = formatSafeError(error);
+      logger.error('Document content processing failed', { documentId, error: safeErr });
 
       return await this.firestoreService.updateDocument(documentId, {
         processingStatus: ProcessingStatus.FAILED,
-        errorMessage: message,
+        errorMessage: safeErr.message,
       });
     }
   }
@@ -344,8 +348,51 @@ export class DocumentService {
     return doc;
   }
 
+  private async recoverExtractedText(
+    doc: ExtendedDocumentMetadata,
+    userId: string,
+  ): Promise<ExtendedDocumentMetadata> {
+    if (doc.extractedText || doc.processingStatus === ProcessingStatus.FAILED) {
+      return doc;
+    }
+
+    const cached = this.extractedTextStore.get(doc.id);
+    if (cached) {
+      doc.extractedText = cached;
+      return doc;
+    }
+
+    if (doc.storagePath && doc.processingStatus === ProcessingStatus.COMPLETE) {
+      try {
+        const buffer = await this.storageService.downloadFileBuffer(doc.storagePath);
+        const extracted = await this.extractionService.extractText(buffer, doc.contentType);
+        this.extractedTextStore.set(doc.id, extracted.text);
+        doc.extractedText = extracted.text;
+        return doc;
+      } catch (recoverErr) {
+        logger.warn('GCS lazy extracted text recovery failed', {
+          documentId: doc.id,
+          error: formatSafeError(recoverErr),
+        });
+      }
+    }
+
+    if (doc.processingStatus !== ProcessingStatus.COMPLETE) {
+      try {
+        return await this.confirmAndProcessUpload(doc.id, userId);
+      } catch (recoverErr) {
+        logger.warn('Auto-recovery extraction during processing failed', {
+          documentId: doc.id,
+          error: formatSafeError(recoverErr),
+        });
+      }
+    }
+
+    return doc;
+  }
+
   /**
-   * Deletes document file from GCS and metadata from Firestore.
+   * Deletes document file from GCS, clears in-memory extracted text, and deletes metadata.
    */
   async deleteDocument(documentId: string, userId: string): Promise<void> {
     const doc = await this.getDocumentById(documentId, userId);
@@ -354,10 +401,14 @@ export class DocumentService {
       try {
         await this.storageService.deleteStorageFile(doc.storagePath);
       } catch (error) {
-        logger.warn('GCS file deletion warning', { documentId, error });
+        logger.warn('GCS file deletion warning', {
+          documentId,
+          error: formatSafeError(error),
+        });
       }
     }
 
+    this.extractedTextStore.delete(documentId);
     await this.firestoreService.deleteDocument(documentId);
     logger.info('Document deleted completely', { documentId, userId });
   }
@@ -367,17 +418,7 @@ export class DocumentService {
    */
   async analyzeDocument(documentId: string, userId: string): Promise<AnalysisDocumentRecord> {
     let doc = await this.getDocumentById(documentId, userId);
-
-    if (!doc.extractedText && doc.processingStatus !== ProcessingStatus.FAILED) {
-      try {
-        doc = await this.confirmAndProcessUpload(documentId, userId);
-      } catch (recoverErr) {
-        logger.warn('Auto-recovery extraction during analysis failed', {
-          documentId,
-          error: recoverErr,
-        });
-      }
-    }
+    doc = await this.recoverExtractedText(doc, userId);
 
     if (!doc.extractedText) {
       throw new Error('Document extraction incomplete or failed; cannot perform AI analysis');
@@ -402,12 +443,12 @@ export class DocumentService {
 
       return record;
     } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : String(error);
-      logger.error('Document AI analysis failed', { documentId, error: message });
+      const safeErr = formatSafeError(error);
+      logger.error('Document AI analysis failed', { documentId, error: safeErr });
 
       await this.firestoreService.updateDocument(documentId, {
         processingStatus: ProcessingStatus.FAILED,
-        errorMessage: message,
+        errorMessage: safeErr.message,
       });
 
       throw error;
@@ -417,29 +458,37 @@ export class DocumentService {
   /**
    * Retrieves existing analysis record for document.
    */
-  /**
-   * Retrieves existing analysis record for document.
-   */
   async getDocumentAnalysis(
     documentId: string,
     userId: string,
   ): Promise<AnalysisDocumentRecord | null> {
     await this.getDocumentById(documentId, userId); // Ownership check
-    return await this.firestoreService.getAnalysisByDocumentId(documentId);
+    const analysis = await this.firestoreService.getAnalysisByDocumentId(documentId);
+    if (analysis && analysis.userId && analysis.userId !== userId) {
+      throw new Error('Access denied: ownership verification failed');
+    }
+    return analysis;
   }
 
   /**
    * Phase 4: Grounded Q&A for a user document with ownership verification and persistence.
    */
   async askDocumentQuestion(documentId: string, userId: string, question: string): Promise<any> {
-    const doc = await this.getDocumentById(documentId, userId);
+    let doc = await this.getDocumentById(documentId, userId);
 
     if (!question || question.trim().length === 0) {
       throw new Error('Question must not be empty');
     }
 
+    doc = await this.recoverExtractedText(doc, userId);
+    if (!doc.extractedText || doc.extractedText.trim().length === 0) {
+      throw new Error(
+        'Document extracted text is unavailable for Q&A; please re-upload or re-process the document.',
+      );
+    }
+
     const qaResult = await this.aiService.askQuestion(
-      doc.extractedText || '',
+      doc.extractedText,
       question,
       doc.filename,
     );
@@ -453,6 +502,9 @@ export class DocumentService {
       sources: qaResult.sources,
       confidence: qaResult.confidence,
       isNotPresent: qaResult.isNotPresent,
+      modelName: qaResult.modelName,
+      isFallback: qaResult.isFallback,
+      analysisMode: qaResult.analysisMode,
       timestamp: new Date().toISOString(),
       disclaimer: qaResult.disclaimer,
     };
@@ -481,13 +533,22 @@ export class DocumentService {
     }
 
     // Server-side dual ownership check: MUST authorize BOTH documents independently
-    const doc1 = await this.getDocumentById(documentId1, userId);
-    const doc2 = await this.getDocumentById(documentId2, userId);
+    let doc1 = await this.getDocumentById(documentId1, userId);
+    let doc2 = await this.getDocumentById(documentId2, userId);
+
+    doc1 = await this.recoverExtractedText(doc1, userId);
+    doc2 = await this.recoverExtractedText(doc2, userId);
+
+    if (!doc1.extractedText || !doc2.extractedText) {
+      throw new Error(
+        'Extracted text is unavailable for one or both documents; please re-upload or re-process them before comparing.',
+      );
+    }
 
     const results = await this.aiService.compareDocuments(
-      doc1.extractedText || '',
+      doc1.extractedText,
       doc1.filename,
-      doc2.extractedText || '',
+      doc2.extractedText,
       doc2.filename,
     );
 
@@ -522,11 +583,17 @@ export class DocumentService {
     clauseName: string,
     originalText?: string,
   ): Promise<any> {
-    const doc = await this.getDocumentById(documentId, userId);
+    let doc = await this.getDocumentById(documentId, userId);
     if (!clauseName || clauseName.trim().length === 0) {
       throw new Error('clauseName is required');
+    }
+
+    if (!originalText) {
+      doc = await this.recoverExtractedText(doc, userId);
     }
 
     return await this.aiService.explainClause(clauseName, originalText || doc.extractedText);
   }
 }
+
+export const documentService = new DocumentService();

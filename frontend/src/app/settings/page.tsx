@@ -1,17 +1,16 @@
 'use client';
 
-import { useState } from 'react';
+import Link from 'next/link';
 import ProtectedRoute from '../../components/ProtectedRoute';
 import Sidebar from '../../components/Sidebar';
 import { useAuth } from '../../lib/auth-context';
 
 /**
  * Settings page, matches Figma Settings() screen in exported Figma UI.
- * Shows Account metadata, AI Limitations, Privacy info, Danger zone, and Sign Out.
+ * Shows Account metadata, AI Limitations, Privacy info, Data management notice, and Sign Out.
  */
 function SettingsContent() {
   const { user, signOut } = useAuth();
-  const [confirmDelete, setConfirmDelete] = useState(false);
 
   const email = user?.email || 'User';
   const name = user?.displayName || email.split('@')[0];
@@ -112,44 +111,35 @@ function SettingsContent() {
             </p>
           </div>
 
-          {/* Danger Zone Card */}
+          {/* Data Management & Account Deletion Notice */}
           <div
             style={{
               background: 'var(--color-surface)',
-              border: '1px solid var(--color-error)',
+              border: '1px solid var(--color-border)',
               borderRadius: 'var(--radius-lg)',
               padding: 24,
               boxShadow: 'var(--shadow-card)',
               marginBottom: 24,
             }}
           >
-            <h3 className="t-h4" style={{ marginBottom: 8, color: 'var(--color-error)' }}>
-              Danger Zone
+            <h3 className="t-h4" style={{ marginBottom: 8 }}>
+              Data Management &amp; Account Deletion
             </h3>
             <p
               className="t-body-sm"
-              style={{ color: 'var(--color-text-secondary)', marginBottom: 16 }}
+              style={{ color: 'var(--color-text-secondary)', marginBottom: 12 }}
             >
-              Deleting your account permanently removes all your uploaded files and analysis
-              records.
+              Self-service full-account deletion is not yet available in Settings. Signing out ends
+              your active session without removing stored documents or analyses.
             </p>
-            <button
-              className="le-btn le-btn-danger"
-              onClick={() => setConfirmDelete(true)}
-              style={{
-                height: 38,
-                padding: '0 16px',
-                borderRadius: 'var(--radius-md)',
-                fontSize: 14,
-                fontWeight: 600,
-                background: 'var(--color-error)',
-                color: '#fff',
-                border: 'none',
-                cursor: 'pointer',
-              }}
-            >
-              Delete Account
-            </button>
+            <p className="t-body-sm" style={{ color: 'var(--color-text-secondary)' }}>
+              To permanently remove individual uploaded documents, analyses, and Q&amp;A records from
+              Cloud Storage and Firestore, manage them in{' '}
+              <Link href="/documents" style={{ color: 'var(--color-info)', fontWeight: 500 }}>
+                All Documents
+              </Link>
+              .
+            </p>
           </div>
 
           <button
@@ -171,75 +161,6 @@ function SettingsContent() {
           </button>
         </div>
       </main>
-
-      {/* Delete confirmation modal */}
-      {confirmDelete && (
-        <div
-          onClick={() => setConfirmDelete(false)}
-          style={{
-            position: 'fixed',
-            inset: 0,
-            background: 'rgba(0,0,0,0.4)',
-            zIndex: 200,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            padding: 16,
-          }}
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            style={{
-              background: 'var(--color-surface)',
-              borderRadius: 'var(--radius-xl)',
-              boxShadow: 'var(--shadow-elevated)',
-              padding: 24,
-              width: '100%',
-              maxWidth: 480,
-            }}
-          >
-            <h2 className="t-h3" style={{ marginBottom: 12 }}>
-              Delete account?
-            </h2>
-            <p className="t-body-sm" style={{ color: 'var(--color-text-secondary)' }}>
-              Your account and all associated documents, analysis, and Q&amp;A history will be
-              permanently deleted. This action cannot be undone.
-            </p>
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 12, marginTop: 24 }}>
-              <button
-                className="le-btn le-btn-secondary"
-                onClick={() => setConfirmDelete(false)}
-                style={{
-                  height: 36,
-                  padding: '0 14px',
-                  borderRadius: 'var(--radius-md)',
-                  border: '1px solid var(--color-border)',
-                  background: 'transparent',
-                }}
-              >
-                Cancel
-              </button>
-              <button
-                className="le-btn le-btn-danger"
-                onClick={() => {
-                  setConfirmDelete(false);
-                  signOut();
-                }}
-                style={{
-                  height: 36,
-                  padding: '0 14px',
-                  borderRadius: 'var(--radius-md)',
-                  background: 'var(--color-error)',
-                  color: '#fff',
-                  border: 'none',
-                }}
-              >
-                Delete Permanently
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

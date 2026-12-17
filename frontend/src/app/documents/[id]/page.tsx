@@ -27,6 +27,7 @@ function AnalysisContent({ documentId }: { documentId: string }) {
   const [loading, setLoading] = useState(true);
   const [analyzing, setAnalyzing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   // Active tab state
   const [activeTab, setActiveTab] = useState<
@@ -106,7 +107,7 @@ function AnalysisContent({ documentId }: { documentId: string }) {
 
     try {
       setAskingQA(true);
-      setError(null);
+      setActionError(null);
       const res = await askQuestion(token, documentId, qText.trim());
       if (res.data) {
         setQaHistory((prev) => [res.data, ...prev]);
@@ -114,7 +115,7 @@ function AnalysisContent({ documentId }: { documentId: string }) {
       }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
-      setError(msg);
+      setActionError(`Q&A request failed: ${msg}`);
     } finally {
       setAskingQA(false);
     }
@@ -124,13 +125,14 @@ function AnalysisContent({ documentId }: { documentId: string }) {
     if (!token) return;
     try {
       setLoadingExplain(true);
+      setActionError(null);
       const res = await explainClause(token, documentId, clauseName, originalText);
       if (res.data) {
         setExplainingClause(res.data);
       }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
-      setError(msg);
+      setActionError(`Could not explain clause: ${msg}`);
     } finally {
       setLoadingExplain(false);
     }
@@ -295,7 +297,17 @@ function AnalysisContent({ documentId }: { documentId: string }) {
                   ← Documents
                 </Link>
                 <StatusBadge status="complete" />
-                <span className="badge badge-ai">{record.modelName?.includes('fallback') ? 'Limited analysis' : 'AI analysis'}</span>
+                <span
+                  className={`badge ${
+                    record.isFallback || record.modelName?.includes('fallback')
+                      ? 'badge-warning'
+                      : 'badge-ai'
+                  }`}
+                >
+                  {record.isFallback || record.modelName?.includes('fallback')
+                    ? 'Rule-Based Fallback'
+                    : 'AI Analysis'}
+                </span>
               </div>
               <h1 style={{ fontSize: '24px', fontWeight: 700, color: 'var(--color-text-primary)' }}>
                 Legal Analysis Report
@@ -381,6 +393,58 @@ function AnalysisContent({ documentId }: { documentId: string }) {
               {results.disclaimer}
             </div>
           </div>
+
+          {(record.isFallback || record.modelName?.includes('fallback')) && (
+            <div
+              role="status"
+              style={{
+                background: 'var(--color-warning-bg)',
+                border: '1px solid var(--color-warning)',
+                borderRadius: '8px',
+                padding: '12px 16px',
+                fontSize: '13px',
+                color: 'var(--color-text-primary)',
+                lineHeight: 1.5,
+              }}
+            >
+              <strong>Rule-Based Fallback Mode:</strong> Live Vertex AI analysis was unavailable for
+              this run, so clauses and risk indicators were extracted using deterministic
+              keyword rules ({record.modelName}).
+            </div>
+          )}
+
+          {actionError && (
+            <div
+              role="alert"
+              style={{
+                background: 'var(--color-error-bg)',
+                border: '1px solid var(--color-error)',
+                borderRadius: '8px',
+                padding: '12px 16px',
+                fontSize: '13px',
+                color: 'var(--color-error)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '12px',
+              }}
+            >
+              <span>{actionError}</span>
+              <button
+                type="button"
+                onClick={() => setActionError(null)}
+                style={{
+                  background: 'none',
+                  border: 'none',
+                  color: 'inherit',
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                }}
+              >
+                Dismiss
+              </button>
+            </div>
+          )}
 
           <section aria-labelledby="report-overview" className="card" style={{ padding: '24px' }}>
             <div
@@ -1311,11 +1375,24 @@ function AnalysisContent({ documentId }: { documentId: string }) {
                         >
                           Q: {qa.question}
                         </h3>
-                        <span
-                          className={`badge ${qa.confidence === 'highly confident' ? 'badge-success' : qa.confidence === 'limited information' ? 'badge-error' : 'badge-warning'}`}
-                        >
-                          {qa.confidence === 'limited information' ? 'Limited information' : 'Review the evidence'}
-                        </span>
+                        <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+                          <span
+                            className={`badge ${
+                              qa.isFallback || qa.modelName?.includes('fallback')
+                                ? 'badge-warning'
+                                : 'badge-ai'
+                            }`}
+                          >
+                            {qa.isFallback || qa.modelName?.includes('fallback')
+                              ? 'Rule-Based Fallback'
+                              : 'AI Grounded'}
+                          </span>
+                          <span
+                            className={`badge ${qa.confidence === 'highly confident' ? 'badge-success' : qa.confidence === 'limited information' ? 'badge-error' : 'badge-warning'}`}
+                          >
+                            {qa.confidence === 'limited information' ? 'Limited information' : 'Review the evidence'}
+                          </span>
+                        </div>
                       </div>
 
                       {qa.isNotPresent && (
@@ -1427,7 +1504,22 @@ function AnalysisContent({ documentId }: { documentId: string }) {
                     paddingBottom: '12px',
                   }}
                 >
-                  <h3 style={{ fontSize: '18px', fontWeight: 600 }}> Explain This Clause</h3>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                    <h3 style={{ fontSize: '18px', fontWeight: 600 }}> Explain This Clause</h3>
+                    <span
+                      className={`badge ${
+                        explainingClause.isFallback ||
+                        explainingClause.modelName?.includes('fallback')
+                          ? 'badge-warning'
+                          : 'badge-ai'
+                      }`}
+                    >
+                      {explainingClause.isFallback ||
+                      explainingClause.modelName?.includes('fallback')
+                        ? 'Rule-Based Fallback'
+                        : 'AI Explanation'}
+                    </span>
+                  </div>
                   <button
                     onClick={() => setExplainingClause(null)}
                     style={{

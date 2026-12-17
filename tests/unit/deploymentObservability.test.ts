@@ -1,59 +1,129 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { healthCheckHandler, metricsHandler } from '../../backend/src/handlers/observability';
+import { EventEmitter } from 'node:events';
+import type { Request, Response } from 'express';
+import {
+  healthCheckHandler,
+  livenessCheckHandler,
+  metricsHandler,
+  readinessCheckHandler,
+  requestTelemetryMiddleware,
+  resetMetricsForTests,
+  type HealthCheckResponse,
+  type LivenessResponse,
+  type MetricsResponse,
+} from '../../backend/src/handlers/observability';
 import { getSecret } from '../../backend/src/config/secrets';
 
-test('deploymentObservability - healthCheckHandler returns HTTP 200 with healthy status and services breakdown', async () => {
+function createMockResponse<T>() {
   let statusSet = 0;
-  let jsonResponse: any = null;
-
-  const mockReq: any = {};
-  const mockRes: any = {
+  let body: T | null = null;
+  const res = {
     status: (code: number) => {
       statusSet = code;
       return {
-        json: (data: any) => {
-          jsonResponse = data;
+        json: (data: T) => {
+          body = data;
         },
       };
     },
+  } as unknown as Response;
+
+  return {
+    res,
+    getStatus: () => statusSet,
+    getBody: () => body,
   };
+}
 
-  await healthCheckHandler(mockReq, mockRes);
+test('deploymentObservability - livenessCheckHandler returns HTTP 200 alive status', async () => {
+  const mockReq = {} as Request;
+  const mock = createMockResponse<LivenessResponse>();
 
-  assert.equal(statusSet, 200);
-  assert.equal(jsonResponse.status, 'healthy');
+  await livenessCheckHandler(mockReq, mock.res);
+
+  const jsonResponse = mock.getBody();
+  assert.equal(mock.getStatus(), 200);
+  assert.ok(jsonResponse);
+  assert.equal(jsonResponse.status, 'alive');
   assert.ok(jsonResponse.timestamp);
   assert.ok(typeof jsonResponse.uptimeSeconds === 'number');
-  assert.equal(jsonResponse.services.firebaseAuth, 'connected');
-  assert.equal(jsonResponse.services.firestore, 'connected');
-  assert.equal(jsonResponse.services.cloudStorage, 'connected');
-  assert.equal(jsonResponse.services.vertexAI, 'connected');
 });
 
-test('deploymentObservability - metricsHandler returns HTTP 200 with system telemetry and memory stats', async () => {
-  let statusSet = 0;
-  let jsonResponse: any = null;
+test('deploymentObservability - healthCheckHandler & readinessCheckHandler report accurate unconfigured states without hardcoded connected labels', async () => {
+  const savedKey = process.env.FIREBASE_PRIVATE_KEY;
+  const savedEmail = process.env.FIREBASE_CLIENT_EMAIL;
+  const savedCreds = process.env.GOOGLE_APPLICATION_CREDENTIALS;
 
-  const mockReq: any = {};
-  const mockRes: any = {
-    status: (code: number) => {
-      statusSet = code;
-      return {
-        json: (data: any) => {
-          jsonResponse = data;
-        },
-      };
-    },
-  };
+  const mockReq = {} as Request;
+  const healthMock = createMockResponse<HealthCheckResponse>();
+  const readyMock = createMockResponse<HealthCheckResponse>();
 
-  await metricsHandler(mockReq, mockRes);
+  await healthCheckHandler(mockReq, healthMock.res);
+  await readinessCheckHandler(mockReq, readyMock.res);
 
-  assert.equal(statusSet, 200);
+  const jsonResponse = healthMock.getBody();
+  const readyJson = readyMock.getBody();
+  assert.ok(jsonResponse);
+  assert.ok(readyJson);
+  assert.ok([200, 503].includes(healthMock.getStatus()));
   assert.ok(jsonResponse.timestamp);
-  assert.ok(typeof jsonResponse.memoryUsageMB === 'number');
-  assert.ok(jsonResponse.system.platform);
-  assert.ok(jsonResponse.metrics);
+  assert.ok(typeof jsonResponse.uptimeSeconds === 'number');
+  assert.notEqual(jsonResponse.status, 'healthy');
+  assert.ok(jsonResponse.ai);
+  assert.equal(jsonResponse.ai.sdkPackage, '@google-cloud/vertexai');
+  assert.equal(jsonResponse.ai.sdkDeprecated, true);
+
+  if (!savedKey && !savedEmail && !savedCreds) {
+    assert.equal(jsonResponse.services.firebaseAuth, 'not_configured');
+    assert.equal(jsonResponse.services.firestore, 'not_configured');
+    assert.equal(jsonResponse.services.cloudStorage, 'not_configured');
+    assert.equal(readyMock.getStatus(), 503);
+    assert.equal(readyJson.status, 'not_ready');
+  }
+
+  // Vertex AI must never claim 'connected' without credentials/probe
+  assert.ok(['fallback_only', 'configured', 'fallback_active'].includes(jsonResponse.services.vertexAI));
+});
+
+test('deploymentObservability - metricsHandler reports real tracked request counts instead of hardcoded telemetry', async () => {
+  resetMetricsForTests();
+
+  const mockReq = {} as Request;
+  const initialMock = createMockResponse<MetricsResponse>();
+  await metricsHandler(mockReq, initialMock.res);
+
+  const initialJson = initialMock.getBody();
+  assert.equal(initialMock.getStatus(), 200);
+  assert.ok(initialJson);
+  assert.ok(initialJson.timestamp);
+  assert.ok(typeof initialJson.memoryUsageMB === 'number');
+  assert.ok(initialJson.system.platform);
+  assert.equal(initialJson.metrics.totalRequestsProcessed, 0);
+  assert.equal(initialJson.metrics.activeSessionsCount, 0);
+  assert.equal(initialJson.metrics.averageResponseTimeMs, 0);
+
+  // Simulate one real HTTP request flowing through middleware
+  const emitter = new EventEmitter();
+  const fakeRes = emitter as unknown as Response;
+  let nextCalled = false;
+  requestTelemetryMiddleware(mockReq, fakeRes, () => {
+    nextCalled = true;
+  });
+  assert.equal(nextCalled, true);
+
+  // During active request, activeSessionsCount === 1
+  const activeMock = createMockResponse<MetricsResponse>();
+  await metricsHandler(mockReq, activeMock.res);
+  assert.equal(activeMock.getBody()?.metrics.activeSessionsCount, 1);
+
+  emitter.emit('finish');
+  const finishedMock = createMockResponse<MetricsResponse>();
+  await metricsHandler(mockReq, finishedMock.res);
+  const finishedJson = finishedMock.getBody();
+  assert.equal(finishedJson?.metrics.totalRequestsProcessed, 1);
+  assert.equal(finishedJson?.metrics.activeSessionsCount, 0);
+  assert.ok(typeof finishedJson?.metrics.averageResponseTimeMs === 'number');
 });
 
 test('deploymentObservability - getSecret falls back to process.env in local development environment', async () => {

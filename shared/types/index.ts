@@ -135,6 +135,8 @@ export interface AnalysisDocumentRecord {
   timestamp: string;
   processingTimeMs: number;
   modelName: string;
+  analysisMode?: 'ai' | 'fallback';
+  isFallback?: boolean;
   promptTokens?: number;
   candidateTokens?: number;
   results: AnalysisOutput;
@@ -159,6 +161,9 @@ export interface QASessionRecord {
   sources: QASourceItem[];
   confidence: QAConfidence;
   isNotPresent: boolean;
+  modelName?: string;
+  isFallback?: boolean;
+  analysisMode?: 'ai' | 'fallback';
   timestamp: string;
   disclaimer: string;
 }
@@ -185,6 +190,9 @@ export interface ComparisonOutput {
   modifiedCount: number;
   nextSteps: string[];
   typeCompatibilityWarning?: string;
+  modelName?: string;
+  isFallback?: boolean;
+  analysisMode?: 'ai' | 'fallback';
   disclaimer: string;
 }
 
@@ -206,5 +214,8 @@ export interface ExplainClauseOutput {
   whyItMatters: string;
   whatToClarify: string[];
   sourceReference?: string;
+  modelName?: string;
+  isFallback?: boolean;
+  analysisMode?: 'ai' | 'fallback';
   disclaimer: string;
 }

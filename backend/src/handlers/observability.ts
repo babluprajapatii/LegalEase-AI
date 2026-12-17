@@ -1,20 +1,71 @@
-import { Request, Response } from 'express';
-import { logger } from '../utils/logging';
+import { NextFunction, Request, Response } from 'express';
+import { getFirebaseAdmin, getFirebaseAuth, getFirestoreDb } from '../config/firebase';
+import { getGCSBucket } from '../config/storage';
+import { env } from '../config/env';
+import { aiService, AIServiceStatus } from '../services/aiService';
+import { formatSafeError, logger } from '../utils/logging';
 
 const startTime = Date.now();
+const DEPENDENCY_CHECK_TIMEOUT_MS = 2500;
+
+let totalRequestsProcessed = 0;
+let inFlightRequests = 0;
+let totalResponseTimeMs = 0;
+
+export function resetMetricsForTests(): void {
+  totalRequestsProcessed = 0;
+  inFlightRequests = 0;
+  totalResponseTimeMs = 0;
+}
+
+export function requestTelemetryMiddleware(req: Request, res: Response, next: NextFunction): void {
+  const startedAt = Date.now();
+  inFlightRequests += 1;
+  let completed = false;
+
+  const finalize = () => {
+    if (completed) return;
+    completed = true;
+    inFlightRequests = Math.max(0, inFlightRequests - 1);
+    totalRequestsProcessed += 1;
+    totalResponseTimeMs += Math.max(0, Date.now() - startedAt);
+  };
+
+  res.on('finish', finalize);
+  res.on('close', finalize);
+  next();
+}
+
+export type DependencyStatus =
+  | 'connected'
+  | 'configured'
+  | 'not_configured'
+  | 'bucket_missing'
+  | 'unavailable'
+  | 'fallback_only'
+  | 'fallback_active';
+
+export interface LivenessResponse {
+  status: 'alive';
+  timestamp: string;
+  uptimeSeconds: number;
+  environment: string;
+  version: string;
+}
 
 export interface HealthCheckResponse {
-  status: 'healthy' | 'unhealthy' | 'degraded';
+  status: 'healthy' | 'unhealthy' | 'degraded' | 'ready' | 'not_ready';
   timestamp: string;
   uptimeSeconds: number;
   environment: string;
   version: string;
   services: {
-    firebaseAuth: string;
-    firestore: string;
-    cloudStorage: string;
-    vertexAI: string;
+    firebaseAuth: DependencyStatus;
+    firestore: DependencyStatus;
+    cloudStorage: DependencyStatus;
+    vertexAI: DependencyStatus;
   };
+  ai?: AIServiceStatus;
 }
 
 export interface MetricsResponse {
@@ -32,26 +83,188 @@ export interface MetricsResponse {
   };
 }
 
-export async function healthCheckHandler(_req: Request, res: Response): Promise<void> {
+async function withTimeout<T>(promise: Promise<T>, timeoutMs: number, label: string): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
   try {
+    return await Promise.race([
+      promise,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          reject(new Error(`${label} health probe timed out after ${timeoutMs}ms`));
+        }, timeoutMs);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+async function evaluateDependencies(): Promise<{
+  services: HealthCheckResponse['services'];
+  aiStatus: AIServiceStatus;
+  coreReady: boolean;
+  coreUnavailable: boolean;
+}> {
+  const runtimeEnv = process.env.NODE_ENV || env.NODE_ENV;
+  const isTest = runtimeEnv === 'test';
+  const hasCredentials = Boolean(
+    (env.FIREBASE_PRIVATE_KEY && env.FIREBASE_CLIENT_EMAIL) ||
+      process.env.GOOGLE_APPLICATION_CREDENTIALS,
+  );
+
+  let firebaseAuth: DependencyStatus = 'not_configured';
+  if (hasCredentials) {
+    try {
+      const app = getFirebaseAdmin();
+      getFirebaseAuth();
+      firebaseAuth = app.name === 'fallback-app' ? 'not_configured' : 'configured';
+    } catch {
+      firebaseAuth = 'unavailable';
+    }
+  }
+
+  let firestore: DependencyStatus = 'not_configured';
+  if (hasCredentials) {
+    if (isTest) {
+      firestore = 'configured';
+    } else {
+      try {
+        await withTimeout(
+          getFirestoreDb().listCollections(),
+          DEPENDENCY_CHECK_TIMEOUT_MS,
+          'Firestore',
+        );
+        firestore = 'connected';
+      } catch (err) {
+        logger.warn('Firestore readiness probe failed', { error: formatSafeError(err) });
+        firestore = 'unavailable';
+      }
+    }
+  }
+
+  let cloudStorage: DependencyStatus = 'not_configured';
+  if (env.GCS_BUCKET_NAME && hasCredentials) {
+    if (isTest) {
+      cloudStorage = 'configured';
+    } else {
+      try {
+        const [exists] = await withTimeout(
+          getGCSBucket().exists(),
+          DEPENDENCY_CHECK_TIMEOUT_MS,
+          'GCS',
+        );
+        cloudStorage = exists ? 'connected' : 'bucket_missing';
+      } catch (err) {
+        logger.warn('GCS readiness probe failed', { error: formatSafeError(err) });
+        cloudStorage = 'unavailable';
+      }
+    }
+  }
+
+  // Non-billing diagnostic check — never invokes generateContent on health probes
+  const aiStatus = aiService.getServiceStatus();
+  const vertexAI: DependencyStatus = aiStatus.runtimeStatus;
+
+  const coreReady =
+    firebaseAuth === 'configured' &&
+    firestore === 'connected' &&
+    cloudStorage === 'connected';
+  const coreUnavailable =
+    firebaseAuth === 'unavailable' ||
+    firestore === 'unavailable' ||
+    cloudStorage === 'unavailable' ||
+    cloudStorage === 'bucket_missing';
+
+  return {
+    services: {
+      firebaseAuth,
+      firestore,
+      cloudStorage,
+      vertexAI,
+    },
+    aiStatus,
+    coreReady,
+    coreUnavailable,
+  };
+}
+
+export async function livenessCheckHandler(_req: Request, res: Response): Promise<void> {
+  const response: LivenessResponse = {
+    status: 'alive',
+    timestamp: new Date().toISOString(),
+    uptimeSeconds: Math.floor((Date.now() - startTime) / 1000),
+    environment: process.env.NODE_ENV || 'development',
+    version: '1.0.0',
+  };
+  res.status(200).json(response);
+}
+
+export async function readinessCheckHandler(_req: Request, res: Response): Promise<void> {
+  try {
+    const runtimeEnv = process.env.NODE_ENV || 'development';
+    const { services, aiStatus, coreReady } = await evaluateDependencies();
+
     const response: HealthCheckResponse = {
-      status: 'healthy',
+      status: coreReady ? (aiStatus.runtimeStatus === 'configured' ? 'ready' : 'degraded') : 'not_ready',
       timestamp: new Date().toISOString(),
       uptimeSeconds: Math.floor((Date.now() - startTime) / 1000),
-      environment: process.env.NODE_ENV || 'development',
+      environment: runtimeEnv,
       version: '1.0.0',
-      services: {
-        firebaseAuth: 'connected',
-        firestore: 'connected',
-        cloudStorage: 'connected',
-        vertexAI: 'connected',
-      },
+      services,
+      ai: aiStatus,
     };
 
-    res.status(200).json(response);
+    res.status(coreReady ? 200 : 503).json(response);
+  } catch (error: unknown) {
+    logger.error('Readiness check failed', { error: formatSafeError(error) });
+    res.status(503).json({
+      status: 'not_ready',
+      timestamp: new Date().toISOString(),
+      error: 'Readiness check failed',
+    });
+  }
+}
+
+export async function healthCheckHandler(_req: Request, res: Response): Promise<void> {
+  try {
+    const runtimeEnv = process.env.NODE_ENV || 'development';
+    const { services, aiStatus, coreReady, coreUnavailable } = await evaluateDependencies();
+
+    let status: HealthCheckResponse['status'];
+    let httpStatus = 200;
+
+    if (runtimeEnv === 'production') {
+      if (!coreReady) {
+        status = 'unhealthy';
+        httpStatus = 503;
+      } else if (aiStatus.runtimeStatus === 'configured') {
+        status = 'healthy';
+      } else {
+        status = 'degraded';
+      }
+    } else if (coreUnavailable) {
+      status = 'unhealthy';
+      httpStatus = 503;
+    } else if (coreReady && aiStatus.runtimeStatus === 'configured') {
+      status = 'healthy';
+    } else {
+      status = 'degraded';
+    }
+
+    const response: HealthCheckResponse = {
+      status,
+      timestamp: new Date().toISOString(),
+      uptimeSeconds: Math.floor((Date.now() - startTime) / 1000),
+      environment: runtimeEnv,
+      version: '1.0.0',
+      services,
+      ai: aiStatus,
+    };
+
+    res.status(httpStatus).json(response);
   } catch (error: unknown) {
     const msg = error instanceof Error ? error.message : String(error);
-    logger.error('Health check failed', { error: msg });
+    logger.error('Health check failed', { error: formatSafeError(error) });
 
     res.status(503).json({
       status: 'unhealthy',
@@ -64,6 +277,8 @@ export async function healthCheckHandler(_req: Request, res: Response): Promise<
 export async function metricsHandler(_req: Request, res: Response): Promise<void> {
   try {
     const memory = process.memoryUsage();
+    const averageResponseTimeMs =
+      totalRequestsProcessed > 0 ? Math.round(totalResponseTimeMs / totalRequestsProcessed) : 0;
 
     const response: MetricsResponse = {
       timestamp: new Date().toISOString(),
@@ -74,16 +289,15 @@ export async function metricsHandler(_req: Request, res: Response): Promise<void
         nodeVersion: process.version,
       },
       metrics: {
-        totalRequestsProcessed: 100,
-        activeSessionsCount: 1,
-        averageResponseTimeMs: 45,
+        totalRequestsProcessed,
+        activeSessionsCount: inFlightRequests,
+        averageResponseTimeMs,
       },
     };
 
     res.status(200).json(response);
   } catch (error: unknown) {
-    const msg = error instanceof Error ? error.message : String(error);
-    logger.error('Metrics handler failed', { error: msg });
+    logger.error('Metrics handler failed', { error: formatSafeError(error) });
 
     res.status(500).json({ error: 'Failed to retrieve metrics' });
   }

@@ -1,5 +1,5 @@
 import { getGCSBucket } from '../config/storage';
-import { logger } from '../utils/logging';
+import { formatSafeError, logger } from '../utils/logging';
 
 export class StorageService {
   /**
@@ -76,10 +76,9 @@ export class StorageService {
       });
       logger.info('Uploaded file buffer directly to Cloud Storage', { storagePath });
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
       logger.warn('Cloud Storage server-side buffer upload warning', {
         storagePath,
-        error: message,
+        error: formatSafeError(error),
       });
     }
   }
@@ -94,7 +93,10 @@ export class StorageService {
       await file.delete({ ignoreNotFound: true });
       logger.info('Deleted file from Cloud Storage', { storagePath });
     } catch (error) {
-      logger.error('Failed to delete file from Cloud Storage', { storagePath, error });
+      logger.error('Failed to delete file from Cloud Storage', {
+        storagePath,
+        error: formatSafeError(error),
+      });
       throw error;
     }
   }

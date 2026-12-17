@@ -2,6 +2,7 @@ import { Router, Response } from 'express';
 import { authenticateToken, AuthenticatedRequest } from '../middleware/auth';
 import documentHandlers from '../handlers/documents';
 import userHandlers from '../handlers/users';
+import { documentService } from '../services/documentService';
 
 const router = Router();
 
@@ -31,9 +32,7 @@ router.post(
         return;
       }
 
-      const { DocumentService } = await import('../services/documentService.js');
-      const docService = new DocumentService();
-      const result = await docService.analyzeDocument(documentId, req.user.uid);
+      const result = await documentService.analyzeDocument(documentId, req.user.uid);
 
       res.status(200).json({
         success: true,
@@ -48,6 +47,13 @@ router.post(
       }
       if (message.includes('Access denied')) {
         res.status(403).json({ success: false, error: message });
+        return;
+      }
+      if (message.includes('database_unavailable') || message.includes('storage_unavailable')) {
+        res.status(503).json({
+          success: false,
+          error: 'Service temporarily unavailable. Please try again.',
+        });
         return;
       }
       res.status(500).json({ success: false, error: message || 'Document analysis failed' });
@@ -74,9 +80,7 @@ router.post(
         return;
       }
 
-      const { DocumentService } = await import('../services/documentService.js');
-      const docService = new DocumentService();
-      const result = await docService.compareDocuments(documentId1, documentId2, req.user.uid);
+      const result = await documentService.compareDocuments(documentId1, documentId2, req.user.uid);
 
       res.status(200).json({
         success: true,
@@ -91,6 +95,17 @@ router.post(
       }
       if (message.includes('Access denied')) {
         res.status(403).json({ success: false, error: message });
+        return;
+      }
+      if (message.includes('Cannot compare a document with itself')) {
+        res.status(400).json({ success: false, error: message });
+        return;
+      }
+      if (message.includes('database_unavailable') || message.includes('storage_unavailable')) {
+        res.status(503).json({
+          success: false,
+          error: 'Service temporarily unavailable. Please try again.',
+        });
         return;
       }
       res.status(500).json({ success: false, error: message || 'Document comparison failed' });

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import ProtectedRoute from '../../components/ProtectedRoute';
 import Sidebar from '../../components/Sidebar';
@@ -8,6 +8,11 @@ import StatusBadge from '../../components/ui/StatusBadge';
 import { useAuth } from '../../lib/auth-context';
 import { listDocuments } from '../../lib/api-client';
 import type { DocumentMetadata } from '../../lib/api';
+import {
+  DOCUMENT_FILTER_OPTIONS,
+  matchesDocumentFilter,
+  type FilterStatus,
+} from '../../lib/document-filters';
 import {
   IconUpload,
   IconDocument,
@@ -31,8 +36,6 @@ function formatFileSize(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-type FilterStatus = 'all' | 'analyzed' | 'processing' | 'uploaded';
-
 /**
  * Documents list page, matches Figma 04-documents.png / History() in Figma export.
  * All user documents with search, category filter pills, and real Firestore status badges.
@@ -41,6 +44,8 @@ function DocumentsContent() {
   const { token } = useAuth();
   const [documents, setDocuments] = useState<DocumentMetadata[]>([]);
   const [loading, setLoading] = useState(true);
+  const [fetchError, setFetchError] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [filter, setFilter] = useState<FilterStatus>('all');
 
@@ -48,28 +53,33 @@ function DocumentsContent() {
   const [deleting, setDeleting] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
 
-  useEffect(() => {
-    async function fetchDocuments() {
-      if (!token) {
-        setLoading(false);
-        return;
-      }
-      try {
-        const docs = await listDocuments(token);
-        setDocuments(docs);
-      } catch (err) {
-        console.error('Failed to fetch documents:', err);
-      } finally {
-        setLoading(false);
-      }
+  const fetchDocuments = useCallback(async () => {
+    if (!token) {
+      setLoading(false);
+      return;
     }
-    fetchDocuments();
+    setLoading(true);
+    setFetchError(null);
+    try {
+      const docs = await listDocuments(token);
+      setDocuments(docs);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Unable to load your documents.';
+      setFetchError(msg);
+    } finally {
+      setLoading(false);
+    }
   }, [token]);
+
+  useEffect(() => {
+    fetchDocuments();
+  }, [fetchDocuments]);
 
   const handleDeleteConfirm = async () => {
     if (!deleteDocTarget || !token) return;
     try {
       setDeleting(true);
+      setDeleteError(null);
       const { deleteDocument } = await import('../../lib/api-client');
       await deleteDocument(token, deleteDocTarget.id);
       setDocuments((prev) => prev.filter((d) => d.id !== deleteDocTarget.id));
@@ -77,7 +87,7 @@ function DocumentsContent() {
       setTimeout(() => setFeedback(null), 4000);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
-      alert(`Failed to delete document: ${msg}`);
+      setDeleteError(`Failed to delete "${deleteDocTarget.filename}": ${msg}`);
     } finally {
       setDeleting(false);
       setDeleteDocTarget(null);
@@ -86,15 +96,7 @@ function DocumentsContent() {
 
   const filteredDocs = documents.filter((doc) => {
     const matchesSearch = doc.filename.toLowerCase().includes(searchQuery.toLowerCase());
-    if (filter === 'all') return matchesSearch;
-    if (filter === 'analyzed')
-      return (
-        matchesSearch &&
-        (doc.processingStatus === 'completed' || doc.processingStatus === 'analyzed')
-      );
-    if (filter === 'processing') return matchesSearch && doc.processingStatus === 'processing';
-    if (filter === 'uploaded') return matchesSearch && doc.processingStatus === 'uploaded';
-    return matchesSearch;
+    return matchesSearch && matchesDocumentFilter(doc.processingStatus, filter);
   });
 
   return (
@@ -145,6 +147,7 @@ function DocumentsContent() {
 
           {feedback && (
             <div
+              role="status"
               style={{
                 background: 'var(--color-success-bg, #e6f4ea)',
                 border: '1px solid var(--color-success, #34a853)',
@@ -156,6 +159,40 @@ function DocumentsContent() {
               }}
             >
               {feedback}
+            </div>
+          )}
+
+          {deleteError && (
+            <div
+              role="alert"
+              style={{
+                background: 'var(--color-error-bg)',
+                border: '1px solid var(--color-error)',
+                color: 'var(--color-error)',
+                padding: '12px 16px',
+                borderRadius: 'var(--radius-md)',
+                fontSize: 14,
+                marginBottom: 16,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 12,
+              }}
+            >
+              <span>{deleteError}</span>
+              <button
+                type="button"
+                onClick={() => setDeleteError(null)}
+                style={{
+                  background: 'none',
+                  border: 'none',
+                  color: 'inherit',
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                }}
+              >
+                Dismiss
+              </button>
             </div>
           )}
 
@@ -215,24 +252,26 @@ function DocumentsContent() {
 
           {/* Category Filter Pills */}
           <div style={{ display: 'flex', gap: 8, marginBottom: 20, flexWrap: 'wrap' }}>
-            {(['all', 'analyzed', 'processing', 'uploaded'] as const).map((f) => (
+            {DOCUMENT_FILTER_OPTIONS.map((option) => (
               <button
-                key={f}
-                onClick={() => setFilter(f)}
+                key={option.value}
+                onClick={() => setFilter(option.value)}
+                aria-pressed={filter === option.value}
                 className="t-body-sm"
                 style={{
                   padding: '8px 14px',
                   minHeight: 36,
                   borderRadius: 999,
                   cursor: 'pointer',
-                  textTransform: 'capitalize',
-                  border: `1px solid ${filter === f ? 'var(--color-primary)' : 'var(--color-border)'}`,
-                  background: filter === f ? 'var(--color-primary-light)' : 'var(--color-surface)',
-                  color: filter === f ? 'var(--color-primary)' : 'var(--color-text-secondary)',
-                  fontWeight: filter === f ? 600 : 400,
+                  border: `1px solid ${filter === option.value ? 'var(--color-primary)' : 'var(--color-border)'}`,
+                  background:
+                    filter === option.value ? 'var(--color-primary-light)' : 'var(--color-surface)',
+                  color:
+                    filter === option.value ? 'var(--color-primary)' : 'var(--color-text-secondary)',
+                  fontWeight: filter === option.value ? 600 : 400,
                 }}
               >
-                {f}
+                {option.label}
               </button>
             ))}
           </div>
@@ -254,6 +293,39 @@ function DocumentsContent() {
                   <div className="skeleton" style={{ width: '60%', height: 12, marginTop: 10 }} />
                 </div>
               ))}
+            </div>
+          ) : fetchError ? (
+            <div
+              role="alert"
+              style={{
+                background: 'var(--color-error-bg)',
+                border: '1px solid var(--color-error)',
+                borderRadius: 'var(--radius-lg)',
+                padding: '32px 24px',
+                textAlign: 'center',
+              }}
+            >
+              <h3 className="t-h3" style={{ fontSize: 18, color: 'var(--color-error)', marginBottom: 8 }}>
+                Could not load documents
+              </h3>
+              <p
+                className="t-body-sm"
+                style={{
+                  color: 'var(--color-text-primary)',
+                  maxWidth: 440,
+                  margin: '0 auto 16px',
+                }}
+              >
+                {fetchError}
+              </p>
+              <button
+                type="button"
+                className="btn-primary"
+                onClick={fetchDocuments}
+                style={{ height: 38, padding: '0 18px', fontSize: 14 }}
+              >
+                Retry
+              </button>
             </div>
           ) : filteredDocs.length === 0 ? (
             <div

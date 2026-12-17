@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import ProtectedRoute from '../../components/ProtectedRoute';
 import Sidebar from '../../components/Sidebar';
@@ -35,27 +35,32 @@ function DashboardContent() {
   const { user, token } = useAuth();
   const [documents, setDocuments] = useState<DocumentMetadata[]>([]);
   const [loading, setLoading] = useState(true);
+  const [fetchError, setFetchError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
 
   const displayName = user?.displayName || user?.email?.split('@')[0] || 'User';
 
-  useEffect(() => {
-    async function fetchDocuments() {
-      if (!token) {
-        setLoading(false);
-        return;
-      }
-      try {
-        const docs = await listDocuments(token);
-        setDocuments(docs);
-      } catch (err) {
-        console.error('Failed to fetch documents:', err);
-      } finally {
-        setLoading(false);
-      }
+  const fetchDocuments = useCallback(async () => {
+    if (!token) {
+      setLoading(false);
+      return;
     }
-    fetchDocuments();
+    setLoading(true);
+    setFetchError(null);
+    try {
+      const docs = await listDocuments(token);
+      setDocuments(docs);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Unable to load your workspace documents.';
+      setFetchError(msg);
+    } finally {
+      setLoading(false);
+    }
   }, [token]);
+
+  useEffect(() => {
+    fetchDocuments();
+  }, [fetchDocuments]);
 
   const filteredDocs = documents.filter((doc) =>
     doc.filename.toLowerCase().includes(searchQuery.toLowerCase()),
@@ -176,7 +181,41 @@ function DashboardContent() {
           </div>
 
           {/* Recent Documents Section */}
-          {documents.length === 0 && !loading ? (
+          {fetchError ? (
+            <div
+              role="alert"
+              style={{
+                background: 'var(--color-error-bg)',
+                border: '1px solid var(--color-error)',
+                borderRadius: 'var(--radius-lg)',
+                padding: '32px 24px',
+                textAlign: 'center',
+                boxShadow: 'var(--shadow-card)',
+              }}
+            >
+              <h3 className="t-h3" style={{ fontSize: 18, color: 'var(--color-error)', marginBottom: 8 }}>
+                Unable to load documents
+              </h3>
+              <p
+                className="t-body-sm"
+                style={{
+                  color: 'var(--color-text-primary)',
+                  maxWidth: 440,
+                  margin: '0 auto 16px',
+                }}
+              >
+                {fetchError}
+              </p>
+              <button
+                type="button"
+                className="btn-primary"
+                onClick={fetchDocuments}
+                style={{ height: 38, padding: '0 18px', fontSize: 14 }}
+              >
+                Retry
+              </button>
+            </div>
+          ) : documents.length === 0 && !loading ? (
             <div
               style={{
                 background: 'var(--color-surface)',

@@ -1,12 +1,12 @@
 'use client';
 
-import { useEffect, useState, Suspense } from 'react';
+import { useCallback, useEffect, useState, Suspense } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import ProtectedRoute from '../../components/ProtectedRoute';
 import Sidebar from '../../components/Sidebar';
 import { useAuth } from '../../lib/auth-context';
-import { listDocuments, compareDocuments } from '../../lib/api-client';
+import { listDocuments, compareDocuments, getComparisons } from '../../lib/api-client';
 import type { DocumentMetadata } from '../../lib/api';
 import { ComparisonRecord } from '../../../../shared/types';
 import { IconCompare, IconSparkle, IconArrowRight } from '../../components/ui/Icons';
@@ -17,7 +17,9 @@ function CompareContent() {
   const paramDoc1 = searchParams.get('doc1') || searchParams.get('documentId1');
 
   const [documents, setDocuments] = useState<DocumentMetadata[]>([]);
+  const [comparisonsHistory, setComparisonsHistory] = useState<ComparisonRecord[]>([]);
   const [loadingDocs, setLoadingDocs] = useState(true);
+  const [fetchError, setFetchError] = useState<string | null>(null);
 
   const [selectedDocA, setSelectedDocA] = useState<string>('');
   const [selectedDocB, setSelectedDocB] = useState<string>('');
@@ -26,31 +28,41 @@ function CompareContent() {
   const [comparisonResult, setComparisonResult] = useState<ComparisonRecord | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    async function fetchDocuments() {
-      if (!token) {
-        setLoadingDocs(false);
-        return;
-      }
-      try {
-        const docs = await listDocuments(token);
-        setDocuments(docs);
-
-        const initialDocA =
-          paramDoc1 && docs.some((d) => d.id === paramDoc1) ? paramDoc1 : docs[0]?.id || '';
-        const initialDocB =
-          docs.find((d) => d.id !== initialDocA)?.id || (docs.length > 1 ? docs[1].id : '');
-
-        setSelectedDocA(initialDocA);
-        setSelectedDocB(initialDocB);
-      } catch (err) {
-        console.error('Failed to fetch documents for comparison:', err);
-      } finally {
-        setLoadingDocs(false);
-      }
+  const fetchDocuments = useCallback(async () => {
+    if (!token) {
+      setLoadingDocs(false);
+      return;
     }
-    fetchDocuments();
+    setLoadingDocs(true);
+    setFetchError(null);
+    try {
+      const [docs, historyRes] = await Promise.all([
+        listDocuments(token),
+        getComparisons(token).catch(() => ({ data: [] })),
+      ]);
+      setDocuments(docs);
+      if (Array.isArray(historyRes?.data)) {
+        setComparisonsHistory(historyRes.data);
+      }
+
+      const initialDocA =
+        paramDoc1 && docs.some((d) => d.id === paramDoc1) ? paramDoc1 : docs[0]?.id || '';
+      const initialDocB =
+        docs.find((d) => d.id !== initialDocA)?.id || (docs.length > 1 ? docs[1].id : '');
+
+      setSelectedDocA(initialDocA);
+      setSelectedDocB(initialDocB);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Unable to load documents for comparison.';
+      setFetchError(msg);
+    } finally {
+      setLoadingDocs(false);
+    }
   }, [token, paramDoc1]);
+
+  useEffect(() => {
+    fetchDocuments();
+  }, [fetchDocuments]);
 
   const handleRunComparison = async () => {
     if (!token || !selectedDocA || !selectedDocB) return;
@@ -65,6 +77,10 @@ function CompareContent() {
       const res = await compareDocuments(token, selectedDocA, selectedDocB);
       if (res.data) {
         setComparisonResult(res.data);
+        setComparisonsHistory((prev) => [
+          res.data,
+          ...prev.filter((item) => item.id !== res.data.id),
+        ]);
       }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -105,6 +121,39 @@ function CompareContent() {
                   <div className="skeleton" style={{ width: '40%', height: 16 }} />
                 </div>
               ))}
+            </div>
+          ) : fetchError ? (
+            <div
+              role="alert"
+              style={{
+                background: 'var(--color-error-bg)',
+                border: '1px solid var(--color-error)',
+                borderRadius: 'var(--radius-lg)',
+                padding: '32px 24px',
+                textAlign: 'center',
+              }}
+            >
+              <h3 className="t-h3" style={{ fontSize: 18, color: 'var(--color-error)', marginBottom: 8 }}>
+                Could not load comparison workspace
+              </h3>
+              <p
+                className="t-body-sm"
+                style={{
+                  color: 'var(--color-text-primary)',
+                  maxWidth: 440,
+                  margin: '0 auto 16px',
+                }}
+              >
+                {fetchError}
+              </p>
+              <button
+                type="button"
+                className="btn-primary"
+                onClick={fetchDocuments}
+                style={{ height: 38, padding: '0 18px', fontSize: 14 }}
+              >
+                Retry
+              </button>
             </div>
           ) : documents.length < 2 ? (
             <div
@@ -291,24 +340,61 @@ function CompareContent() {
                     }}
                   >
                     <div
-                      style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 8,
+                        marginBottom: 12,
+                        flexWrap: 'wrap',
+                      }}
                     >
-                      <span
-                        className="t-label"
-                        style={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: 5,
-                          padding: '4px 8px',
-                          borderRadius: 'var(--radius-sm)',
-                          background: 'var(--color-ai-bg)',
-                          color: 'var(--color-ai)',
-                        }}
-                      >
-                        <IconSparkle size={13} /> Grounded AI Analysis
-                      </span>
+                      {(() => {
+                        const isFallbackComparison =
+                          Boolean(comparisonResult.results.isFallback) ||
+                          Boolean(comparisonResult.results.modelName?.includes('fallback'));
+                        return (
+                          <span
+                            className="t-label"
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: 5,
+                              padding: '4px 8px',
+                              borderRadius: 'var(--radius-sm)',
+                              background: isFallbackComparison
+                                ? 'var(--color-warning-bg)'
+                                : 'var(--color-ai-bg)',
+                              color: isFallbackComparison
+                                ? 'var(--color-warning)'
+                                : 'var(--color-ai)',
+                            }}
+                          >
+                            <IconSparkle size={13} />{' '}
+                            {isFallbackComparison ? 'Rule-Based Fallback Comparison' : 'Grounded AI Comparison'}
+                          </span>
+                        );
+                      })()}
                       <span className="t-h4">Comparison Result</span>
                     </div>
+
+                    {(comparisonResult.results.isFallback ||
+                      comparisonResult.results.modelName?.includes('fallback')) && (
+                      <div
+                        role="status"
+                        style={{
+                          background: 'var(--color-warning-bg)',
+                          border: '1px solid var(--color-warning)',
+                          padding: '10px 14px',
+                          borderRadius: 'var(--radius-md)',
+                          fontSize: 13,
+                          marginBottom: 12,
+                          color: 'var(--color-text-primary)',
+                        }}
+                      >
+                        Generated with deterministic rule-based structural diffing because live
+                        Vertex AI comparison was unavailable. Review key clauses carefully.
+                      </div>
+                    )}
 
                     <p
                       style={{
@@ -474,6 +560,61 @@ function CompareContent() {
                   >
                     {comparisonResult.results.disclaimer}
                   </p>
+                </div>
+              )}
+
+              {comparisonsHistory.length > 0 && (
+                <div
+                  style={{
+                    background: 'var(--color-surface)',
+                    border: '1px solid var(--color-border)',
+                    borderRadius: 'var(--radius-lg)',
+                    padding: 24,
+                    boxShadow: 'var(--shadow-card)',
+                  }}
+                >
+                  <h2 style={{ fontSize: 18, fontWeight: 600, marginBottom: 12 }}>
+                    Recent Comparisons
+                  </h2>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                    {comparisonsHistory.slice(0, 5).map((item) => (
+                      <div
+                        key={item.id}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 12,
+                          flexWrap: 'wrap',
+                          padding: '12px 14px',
+                          borderRadius: 'var(--radius-md)',
+                          border: '1px solid var(--color-border)',
+                          background: 'var(--color-background)',
+                        }}
+                      >
+                        <div>
+                          <div style={{ fontSize: 14, fontWeight: 600 }}>
+                            {item.documentTitle1} vs {item.documentTitle2}
+                          </div>
+                          <div
+                            className="t-caption t-mono"
+                            style={{ color: 'var(--color-text-secondary)', marginTop: 2 }}
+                          >
+                            {new Date(item.timestamp).toLocaleString()} · +{item.results.addedCount}{' '}
+                            / -{item.results.removedCount} / ~{item.results.modifiedCount}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          className="btn-secondary"
+                          onClick={() => setComparisonResult(item)}
+                          style={{ height: 34, padding: '0 12px', fontSize: 13 }}
+                        >
+                          View Comparison
+                        </button>
+                      </div>
+                    ))}
+                  </div>
                 </div>
               )}
             </div>

@@ -2,7 +2,7 @@ import { VertexAI } from '@google-cloud/vertexai';
 import { z } from 'zod';
 import { randomUUID as uuidv4 } from 'node:crypto';
 import { env } from '../config/env';
-import { logger } from '../utils/logging';
+import { formatSafeError, logger } from '../utils/logging';
 import {
   AnalysisOutput,
   AnalysisDocumentRecord,
@@ -138,27 +138,85 @@ const explainClauseSchema = z.object({
   disclaimer: z.string().default(STANDARD_LEGAL_DISCLAIMER),
 });
 
+export interface AIServiceStatus {
+  provider: 'vertex-ai' | 'rule-based-fallback';
+  sdkPackage: string;
+  sdkDeprecated: boolean;
+  modelName: string;
+  configured: boolean;
+  location: string;
+  runtimeStatus: 'configured' | 'fallback_only' | 'fallback_active';
+  lastError: string | null;
+}
+
+const DEFAULT_AI_TIMEOUT_MS = 25_000;
+
 export class AIService {
   private vertexAI: VertexAI | null = null;
   private modelName: string;
+  private location: string;
+  private lastVertexError: string | null = null;
 
   constructor() {
     this.modelName = env.VERTEX_AI_MODEL || 'gemini-1.5-pro';
+    this.location = env.GCP_LOCATION || 'us-central1';
 
+    const runtimeEnv = process.env.NODE_ENV || env.NODE_ENV;
     const projectId = env.GCP_PROJECT_ID || env.FIREBASE_PROJECT_ID;
-    if (projectId) {
+    if (projectId && runtimeEnv !== 'test') {
       try {
         this.vertexAI = new VertexAI({
           project: projectId,
-          location: env.GCP_LOCATION || 'us-central1',
+          location: this.location,
         });
         logger.info('Initialized Google Cloud Vertex AI SDK', {
           projectId,
-          location: env.GCP_LOCATION,
+          location: this.location,
+          model: this.modelName,
         });
       } catch (err) {
-        logger.warn('Failed to initialize Vertex AI client', { err });
+        const safeErr = formatSafeError(err);
+        this.lastVertexError = safeErr.message;
+        logger.warn('Failed to initialize Vertex AI client', { error: safeErr });
       }
+    }
+  }
+
+  /**
+   * Non-billing diagnostic status of the AI backend and fallback posture.
+   */
+  public getServiceStatus(): AIServiceStatus {
+    const configured = Boolean(this.vertexAI);
+    const runtimeStatus = !configured
+      ? 'fallback_only'
+      : this.lastVertexError
+        ? 'fallback_active'
+        : 'configured';
+    return {
+      provider: configured && !this.lastVertexError ? 'vertex-ai' : 'rule-based-fallback',
+      sdkPackage: '@google-cloud/vertexai',
+      sdkDeprecated: true,
+      modelName: this.modelName,
+      configured,
+      location: this.location,
+      runtimeStatus,
+      lastError: this.lastVertexError,
+    };
+  }
+
+  private async generateWithTimeout<T>(operation: Promise<T>, label: string): Promise<T> {
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      return await Promise.race([
+        operation,
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => {
+            reject(new Error(`Vertex AI ${label} request timed out after ${DEFAULT_AI_TIMEOUT_MS}ms`));
+          }, DEFAULT_AI_TIMEOUT_MS);
+        }),
+      ]);
+    } finally {
+      if (timer) clearTimeout(timer);
     }
   }
 
@@ -169,7 +227,7 @@ export class AIService {
   public sanitizePromptInput(input: string): string {
     if (!input) return '';
     return input
-      .replace(/<\/?document_content>/gi, '[filtered_tag]')
+      .replace(/<\/?document_(?:[ab]_)?content>/gi, '[filtered_tag]')
       .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, '');
   }
 
@@ -291,14 +349,18 @@ Analyze the document above and output ONLY valid JSON matching this structure:
             },
           });
 
-          const resp = await generativeModel.generateContent({
-            contents: [{ role: 'user', parts: [{ text: prompt }] }],
-          });
+          const resp = await this.generateWithTimeout(
+            generativeModel.generateContent({
+              contents: [{ role: 'user', parts: [{ text: prompt }] }],
+            }),
+            'document analysis',
+          );
 
           const candidates = resp.response.candidates;
           if (candidates && candidates.length > 0 && candidates[0].content?.parts?.[0]?.text) {
             rawJsonResponse = candidates[0].content.parts[0].text;
             usedProvider = `vertex-ai:${this.modelName}`;
+            this.lastVertexError = null;
             if (resp.response.usageMetadata) {
               promptTokens = resp.response.usageMetadata.promptTokenCount || 0;
               candidateTokens = resp.response.usageMetadata.candidatesTokenCount || 0;
@@ -306,7 +368,12 @@ Analyze the document above and output ONLY valid JSON matching this structure:
             break;
           }
         } catch (error) {
-          logger.warn(`Vertex AI call failed on attempt ${attempt + 1}`, { documentId, error });
+          const safeErr = formatSafeError(error);
+          this.lastVertexError = safeErr.message;
+          logger.warn(`Vertex AI call failed on attempt ${attempt + 1}`, {
+            documentId,
+            error: safeErr,
+          });
           if (attempt < maxRetries) {
             await new Promise((resolve) => setTimeout(resolve, 1000 * Math.pow(2, attempt)));
           }
@@ -329,23 +396,28 @@ Analyze the document above and output ONLY valid JSON matching this structure:
         parsedOutput = analysisSchema.parse(jsonObj);
       } catch (parseError) {
         logger.warn('Failed to parse Gemini JSON response, running grounded fallback parser', {
-          parseError,
+          error: formatSafeError(parseError),
           documentId,
         });
+        usedProvider = 'rule-based-grounded-fallback';
         parsedOutput = this.generateGroundedFallback(extractedText, filename);
       }
     } else {
+      usedProvider = 'rule-based-grounded-fallback';
       parsedOutput = this.generateGroundedFallback(extractedText, filename);
     }
 
     // Always enforce legal disclaimer
     parsedOutput.disclaimer = STANDARD_LEGAL_DISCLAIMER;
 
+    const isFallback = usedProvider === 'rule-based-grounded-fallback';
     const processingTimeMs = Date.now() - startTime;
     logger.info('Document analysis complete', {
       documentId,
       userId,
       processingTimeMs,
+      modelName: usedProvider,
+      analysisMode: isFallback ? 'fallback' : 'ai',
       clausesCount: parsedOutput.clauses.length,
       risksCount: parsedOutput.risks.length,
     });
@@ -357,6 +429,8 @@ Analyze the document above and output ONLY valid JSON matching this structure:
       timestamp: new Date().toISOString(),
       processingTimeMs,
       modelName: usedProvider,
+      analysisMode: isFallback ? 'fallback' : 'ai',
+      isFallback,
       promptTokens,
       candidateTokens,
       results: parsedOutput,
@@ -530,6 +604,7 @@ Analyze the document above and output ONLY valid JSON matching this structure:
       disclaimer: STANDARD_LEGAL_DISCLAIMER,
       grounded: true,
       uncertaintyNotes: [
+        'Rule-based grounded fallback was used because live Vertex AI generation was unavailable.',
         'Analysis is based exclusively on extracted document text.',
         'Extracted layout formatting may vary for scanned files.',
       ],
@@ -592,6 +667,9 @@ Analyze the document above and output ONLY valid JSON matching this structure:
     confidence: QAConfidence;
     isNotPresent: boolean;
     sources: Array<{ text: string; section?: string; page?: number }>;
+    modelName?: string;
+    isFallback?: boolean;
+    analysisMode?: 'ai' | 'fallback';
     disclaimer: string;
   }> {
     const cleanQuestion = this.sanitizePromptInput(question);
@@ -620,19 +698,32 @@ ${contextStr || cleanText.substring(0, 4000)}
 
 User Question: ${cleanQuestion}`;
 
-        const response = await generativeModel.generateContent({
-          contents: [{ role: 'user', parts: [{ text: prompt }] }],
-        });
+        const response = await this.generateWithTimeout(
+          generativeModel.generateContent({
+            contents: [{ role: 'user', parts: [{ text: prompt }] }],
+          }),
+          'Q&A',
+        );
 
         const rawText = response.response?.candidates?.[0]?.content?.parts?.[0]?.text || '';
         const jsonMatch = rawText.match(/\{[\s\S]*\}/);
         if (jsonMatch) {
           const parsed = JSON.parse(jsonMatch[0]);
           const validated = qaResponseSchema.parse(parsed);
-          return validated;
+          this.lastVertexError = null;
+          return {
+            ...validated,
+            modelName: `vertex-ai:${this.modelName}`,
+            isFallback: false,
+            analysisMode: 'ai',
+          };
         }
       } catch (error) {
-        logger.warn('Vertex AI Q&A API call failed, using grounded fallback generator', { error });
+        const safeErr = formatSafeError(error);
+        this.lastVertexError = safeErr.message;
+        logger.warn('Vertex AI Q&A API call failed, using grounded fallback generator', {
+          error: safeErr,
+        });
       }
     }
 
@@ -690,20 +781,31 @@ ${cleanText1.substring(0, 3500)}
 ${cleanText2.substring(0, 3500)}
 </document_b_content>`;
 
-        const response = await generativeModel.generateContent({
-          contents: [{ role: 'user', parts: [{ text: prompt }] }],
-        });
+        const response = await this.generateWithTimeout(
+          generativeModel.generateContent({
+            contents: [{ role: 'user', parts: [{ text: prompt }] }],
+          }),
+          'document comparison',
+        );
 
         const rawText = response.response?.candidates?.[0]?.content?.parts?.[0]?.text || '';
         const jsonMatch = rawText.match(/\{[\s\S]*\}/);
         if (jsonMatch) {
           const parsed = JSON.parse(jsonMatch[0]);
           const validated = comparisonResponseSchema.parse(parsed);
-          return validated;
+          this.lastVertexError = null;
+          return {
+            ...validated,
+            modelName: `vertex-ai:${this.modelName}`,
+            isFallback: false,
+            analysisMode: 'ai',
+          };
         }
       } catch (error) {
+        const safeErr = formatSafeError(error);
+        this.lastVertexError = safeErr.message;
         logger.warn('Vertex AI Document Comparison failed, using grounded fallback generator', {
-          error,
+          error: safeErr,
         });
       }
     }
@@ -737,19 +839,32 @@ Respond strictly in JSON matching this schema:
   "disclaimer": "${STANDARD_LEGAL_DISCLAIMER}"
 }`;
 
-        const response = await generativeModel.generateContent({
-          contents: [{ role: 'user', parts: [{ text: prompt }] }],
-        });
+        const response = await this.generateWithTimeout(
+          generativeModel.generateContent({
+            contents: [{ role: 'user', parts: [{ text: prompt }] }],
+          }),
+          'clause explanation',
+        );
 
         const rawText = response.response?.candidates?.[0]?.content?.parts?.[0]?.text || '';
         const jsonMatch = rawText.match(/\{[\s\S]*\}/);
         if (jsonMatch) {
           const parsed = JSON.parse(jsonMatch[0]);
           const validated = explainClauseSchema.parse(parsed);
-          return validated;
+          this.lastVertexError = null;
+          return {
+            ...validated,
+            modelName: `vertex-ai:${this.modelName}`,
+            isFallback: false,
+            analysisMode: 'ai',
+          };
         }
       } catch (error) {
-        logger.warn('Vertex AI Explain Clause failed, using fallback generator', { error });
+        const safeErr = formatSafeError(error);
+        this.lastVertexError = safeErr.message;
+        logger.warn('Vertex AI Explain Clause failed, using fallback generator', {
+          error: safeErr,
+        });
       }
     }
 
@@ -769,6 +884,9 @@ Respond strictly in JSON matching this schema:
     confidence: QAConfidence;
     isNotPresent: boolean;
     sources: Array<{ text: string; section?: string; page?: number }>;
+    modelName?: string;
+    isFallback?: boolean;
+    analysisMode?: 'ai' | 'fallback';
     disclaimer: string;
   } {
     const lowerQuestion = question.toLowerCase();
@@ -787,6 +905,9 @@ Respond strictly in JSON matching this schema:
         confidence: 'limited information',
         isNotPresent: true,
         sources: [],
+        modelName: 'rule-based-grounded-fallback',
+        isFallback: true,
+        analysisMode: 'fallback',
         disclaimer: STANDARD_LEGAL_DISCLAIMER,
       };
     }
@@ -806,6 +927,9 @@ Respond strictly in JSON matching this schema:
         section: c.section || 'Extracted Text',
         page: c.page || 1,
       })),
+      modelName: 'rule-based-grounded-fallback',
+      isFallback: true,
+      analysisMode: 'fallback',
       disclaimer: STANDARD_LEGAL_DISCLAIMER,
     };
   }
@@ -906,6 +1030,9 @@ Respond strictly in JSON matching this schema:
         'Consult a qualified attorney before accepting substituted contract terms.',
       ],
       typeCompatibilityWarning: typeWarning,
+      modelName: 'rule-based-grounded-fallback',
+      isFallback: true,
+      analysisMode: 'fallback',
       disclaimer: STANDARD_LEGAL_DISCLAIMER,
     };
   }
@@ -927,7 +1054,12 @@ Respond strictly in JSON matching this schema:
         `Request written clarification on any ambiguities in penalty or fee structure.`,
       ],
       sourceReference: `Extracted Clause: ${clauseName}`,
+      modelName: 'rule-based-grounded-fallback',
+      isFallback: true,
+      analysisMode: 'fallback',
       disclaimer: STANDARD_LEGAL_DISCLAIMER,
     };
   }
 }
+
+export const aiService = new AIService();

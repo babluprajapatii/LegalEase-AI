@@ -2,18 +2,48 @@
 
 import { API_URL, type DocumentMetadata, type ApiResponse } from './api';
 
+const DEFAULT_FETCH_TIMEOUT_MS = 45_000;
+const LONG_FETCH_TIMEOUT_MS = 75_000;
+
 /**
- * Helper wrapper for fetch that catches network-level failures ("TypeError: Failed to fetch")
- * and converts them into clear, user-friendly error messages.
+ * Helper wrapper for fetch with request timeouts (tolerating Render cold starts)
+ * and user-friendly network failure conversion.
  */
-async function safeFetch(url: string, options: RequestInit = {}): Promise<Response> {
+async function safeFetch(
+  url: string,
+  options: RequestInit = {},
+  timeoutMs: number = DEFAULT_FETCH_TIMEOUT_MS,
+): Promise<Response> {
+  const controller = new AbortController();
+  const externalSignal = options.signal;
+  const onExternalAbort = () => controller.abort();
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      controller.abort();
+    } else {
+      externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+    }
+  }
+
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+
   try {
-    return await fetch(url, options);
+    return await fetch(url, { ...options, signal: controller.signal });
   } catch (err: unknown) {
+    if (err instanceof Error && err.name === 'AbortError') {
+      throw new Error(
+        'The LegalEase-AI server took too long to respond (it may be waking up from sleep). Please try again.',
+      );
+    }
     if (err instanceof TypeError && err.message.toLowerCase().includes('fetch')) {
       throw new Error('Unable to reach the LegalEase-AI server. Please try again.');
     }
     throw err;
+  } finally {
+    clearTimeout(timer);
+    if (externalSignal) {
+      externalSignal.removeEventListener('abort', onExternalAbort);
+    }
   }
 }
 
@@ -25,7 +55,7 @@ async function handleResponse<T>(response: Response, fallbackErrorMsg: string): 
     let serverMessage: string | undefined;
     try {
       const errorData = await response.json();
-      serverMessage = errorData.error || errorData.message;
+      serverMessage = errorData.message || errorData.error;
     } catch {
       // Ignore JSON parse error if body is empty or non-JSON
     }
@@ -41,6 +71,11 @@ async function handleResponse<T>(response: Response, fallbackErrorMsg: string): 
         throw new Error('You do not have permission to access this document.');
       case 404:
         throw new Error('Document not found.');
+      case 503:
+      case 504:
+        throw new Error(
+          'The LegalEase-AI backend is temporarily busy or waking up. Please retry in a few seconds.',
+        );
       case 500:
         throw new Error('Something went wrong while processing this request.');
       default:
@@ -98,14 +133,18 @@ export async function confirmUpload(
   documentId: string,
   fileData?: string,
 ): Promise<DocumentMetadata> {
-  const response = await safeFetch(`${API_URL}/documents/${documentId}/confirm`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${token}`,
+  const response = await safeFetch(
+    `${API_URL}/documents/${documentId}/confirm`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(fileData ? { fileData } : {}),
     },
-    body: JSON.stringify(fileData ? { fileData } : {}),
-  });
+    LONG_FETCH_TIMEOUT_MS,
+  );
 
   const data = await handleResponse<ApiResponse<DocumentMetadata>>(
     response,
@@ -172,10 +211,14 @@ export function uploadToStorage(
 }
 
 export async function analyzeDocument(token: string, documentId: string) {
-  const response = await safeFetch(`${API_URL}/documents/${documentId}/analyze`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${token}` },
-  });
+  const response = await safeFetch(
+    `${API_URL}/documents/${documentId}/analyze`,
+    {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+    },
+    LONG_FETCH_TIMEOUT_MS,
+  );
 
   return handleResponse<any>(response, 'Analysis failed');
 }
@@ -189,14 +232,18 @@ export async function getAnalysis(token: string, documentId: string) {
 }
 
 export async function askQuestion(token: string, documentId: string, question: string) {
-  const response = await safeFetch(`${API_URL}/documents/${documentId}/qa`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${token}`,
+  const response = await safeFetch(
+    `${API_URL}/documents/${documentId}/qa`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ question }),
     },
-    body: JSON.stringify({ question }),
-  });
+    LONG_FETCH_TIMEOUT_MS,
+  );
 
   return handleResponse<any>(response, 'Q&A request failed');
 }
@@ -210,14 +257,18 @@ export async function getQASessions(token: string, documentId: string) {
 }
 
 export async function compareDocuments(token: string, documentId1: string, documentId2: string) {
-  const response = await safeFetch(`${API_URL}/documents/compare`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${token}`,
+  const response = await safeFetch(
+    `${API_URL}/documents/compare`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ documentId1, documentId2 }),
     },
-    body: JSON.stringify({ documentId1, documentId2 }),
-  });
+    LONG_FETCH_TIMEOUT_MS,
+  );
 
   return handleResponse<any>(response, 'Document comparison failed');
 }
@@ -236,14 +287,18 @@ export async function explainClause(
   clauseName: string,
   originalText?: string,
 ) {
-  const response = await safeFetch(`${API_URL}/documents/${documentId}/explain-clause`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${token}`,
+  const response = await safeFetch(
+    `${API_URL}/documents/${documentId}/explain-clause`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ clauseName, originalText }),
     },
-    body: JSON.stringify({ clauseName, originalText }),
-  });
+    LONG_FETCH_TIMEOUT_MS,
+  );
 
   return handleResponse<any>(response, 'Could not explain clause');
 }

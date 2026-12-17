@@ -1,7 +1,7 @@
 import { Router, Response } from 'express';
 import { authenticateToken, AuthenticatedRequest } from '../middleware/auth';
 import { FirestoreService } from '../services/firestoreService';
-import { logger } from '../utils/logging';
+import { formatSafeError, logger } from '../utils/logging';
 
 const router = Router();
 const firestoreService = new FirestoreService();
@@ -34,8 +34,16 @@ router.post(
         message: 'User record upserted successfully',
       });
     } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : String(error);
-      logger.error('User upsert failed', { error: message, userId: req.user?.uid });
+      const safeErr = formatSafeError(error);
+      logger.error('User upsert failed', { error: safeErr, userId: req.user?.uid });
+      if (safeErr.message.includes('database_unavailable')) {
+        res.status(503).json({
+          success: false,
+          error: 'database_unavailable',
+          message: 'Database service is temporarily unavailable. Please try again.',
+        });
+        return;
+      }
       res.status(500).json({ success: false, error: 'Internal server error' });
     }
   },

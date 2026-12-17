@@ -2,11 +2,59 @@ import { Router, Response } from 'express';
 import { body } from 'express-validator';
 import { validate } from '../middleware/validation';
 import { authenticateToken, AuthenticatedRequest } from '../middleware/auth';
-import { DocumentService } from '../services/documentService';
-import { logger } from '../utils/logging';
+import { documentService } from '../services/documentService';
+import { formatSafeError, logger } from '../utils/logging';
 
 const router = Router();
-const documentService = new DocumentService();
+
+function sendDocumentRouteError(
+  res: Response,
+  error: unknown,
+  logLabel: string,
+  fallbackErrorMessage: string,
+  context: Record<string, unknown> = {},
+  exposeMessage = false,
+): void {
+  const safeErr = formatSafeError(error);
+  const message = safeErr.message;
+
+  if (message.includes('not found')) {
+    res.status(404).json({ success: false, error: message });
+    return;
+  }
+  if (message.includes('Access denied')) {
+    res.status(403).json({ success: false, error: message });
+    return;
+  }
+  if (message.includes('Cannot compare a document with itself') || message.includes('Validation failed')) {
+    res.status(400).json({ success: false, error: message });
+    return;
+  }
+  if (message.includes('database_unavailable')) {
+    logger.error(logLabel, { ...context, error: safeErr });
+    res.status(503).json({
+      success: false,
+      error: 'database_unavailable',
+      message: 'Database service is temporarily unavailable. Please try again.',
+    });
+    return;
+  }
+  if (message.includes('storage_unavailable')) {
+    logger.error(logLabel, { ...context, error: safeErr });
+    res.status(503).json({
+      success: false,
+      error: 'storage_unavailable',
+      message: 'Could not reach Cloud Storage. Please retry in a moment.',
+    });
+    return;
+  }
+
+  logger.error(logLabel, { ...context, error: safeErr });
+  res.status(500).json({
+    success: false,
+    error: exposeMessage ? message || fallbackErrorMessage : fallbackErrorMessage,
+  });
+}
 
 /**
  * POST /api/upload (or /api/documents/upload)
@@ -56,12 +104,13 @@ router.post(
         message: 'Document upload initiated successfully',
       });
     } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : String(error);
-      logger.error('Document upload initiation failed', { error: message, userId: req.user?.uid });
-      res.status(500).json({
-        success: false,
-        error: 'Internal server error',
-      });
+      sendDocumentRouteError(
+        res,
+        error,
+        'Document upload initiation failed',
+        'Internal server error',
+        { userId: req.user?.uid },
+      );
     }
   },
 );
@@ -113,17 +162,11 @@ router.post(
       });
     } catch (error: unknown) {
       const message = error instanceof Error ? error.message : String(error);
-      if (message.includes('not found')) {
-        res.status(404).json({ success: false, error: message });
-        return;
-      }
-      if (message.includes('Access denied')) {
-        res.status(403).json({ success: false, error: message });
-        return;
-      }
-      // storage_unavailable: GCS download failed — document may be valid, storage is unreachable.
-      // Return 503 so the frontend can retry by sending the file buffer directly.
       if (message.includes('storage_unavailable')) {
+        logger.error('Confirm and process upload storage failure', {
+          documentId: req.params.id,
+          error: formatSafeError(error),
+        });
         res.status(503).json({
           success: false,
           error: 'storage_unavailable',
@@ -131,12 +174,13 @@ router.post(
         });
         return;
       }
-
-      logger.error('Confirm and process upload failed', {
-        documentId: req.params.id,
-        error: message,
-      });
-      res.status(500).json({ success: false, error: 'Internal server error' });
+      sendDocumentRouteError(
+        res,
+        error,
+        'Confirm and process upload failed',
+        'Internal server error',
+        { documentId: req.params.id },
+      );
     }
   },
 );
@@ -162,11 +206,8 @@ router.get(
         data: documents,
       });
     } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : String(error);
-      logger.error('Document listing failed', { error: message, userId: req.user?.uid });
-      res.status(500).json({
-        success: false,
-        error: 'Internal server error',
+      sendDocumentRouteError(res, error, 'Document listing failed', 'Internal server error', {
+        userId: req.user?.uid,
       });
     }
   },
@@ -207,16 +248,14 @@ router.post(
         message: 'Document comparison completed successfully',
       });
     } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : String(error);
-      if (message.includes('not found')) {
-        res.status(404).json({ success: false, error: message });
-        return;
-      }
-      if (message.includes('Access denied')) {
-        res.status(403).json({ success: false, error: message });
-        return;
-      }
-      res.status(500).json({ success: false, error: message || 'Document comparison failed' });
+      sendDocumentRouteError(
+        res,
+        error,
+        'Document comparison failed',
+        'Document comparison failed',
+        { userId: req.user?.uid },
+        true,
+      );
     }
   },
 );
@@ -241,8 +280,14 @@ router.get(
         data: comparisons,
       });
     } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : String(error);
-      res.status(500).json({ success: false, error: message || 'Failed to list comparisons' });
+      sendDocumentRouteError(
+        res,
+        error,
+        'Failed to list comparisons',
+        'Failed to list comparisons',
+        { userId: req.user?.uid },
+        true,
+      );
     }
   },
 );
@@ -271,20 +316,8 @@ router.get(
         data: document,
       });
     } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : String(error);
-      if (message.includes('not found')) {
-        res.status(404).json({ success: false, error: message });
-        return;
-      }
-      if (message.includes('Access denied')) {
-        res.status(403).json({ success: false, error: message });
-        return;
-      }
-
-      logger.error('Document retrieval failed', { documentId: req.params.id, error: message });
-      res.status(500).json({
-        success: false,
-        error: 'Internal server error',
+      sendDocumentRouteError(res, error, 'Document retrieval failed', 'Internal server error', {
+        documentId: req.params.id,
       });
     }
   },
@@ -315,20 +348,8 @@ router.delete(
         message: 'Document deleted successfully',
       });
     } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : String(error);
-      if (message.includes('not found')) {
-        res.status(404).json({ success: false, error: message });
-        return;
-      }
-      if (message.includes('Access denied')) {
-        res.status(403).json({ success: false, error: message });
-        return;
-      }
-
-      logger.error('Document deletion failed', { documentId: req.params.id, error: message });
-      res.status(500).json({
-        success: false,
-        error: 'Internal server error',
+      sendDocumentRouteError(res, error, 'Document deletion failed', 'Internal server error', {
+        documentId: req.params.id,
       });
     }
   },
@@ -360,24 +381,14 @@ router.post(
         message: 'Document analysis completed successfully',
       });
     } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : String(error);
-      if (message.includes('not found')) {
-        res.status(404).json({ success: false, error: message });
-        return;
-      }
-      if (message.includes('Access denied')) {
-        res.status(403).json({ success: false, error: message });
-        return;
-      }
-
-      logger.error('Document analysis request failed', {
-        documentId: req.params.id,
-        error: message,
-      });
-      res.status(500).json({
-        success: false,
-        error: message || 'Failed to complete document analysis',
-      });
+      sendDocumentRouteError(
+        res,
+        error,
+        'Document analysis request failed',
+        'Failed to complete document analysis',
+        { documentId: req.params.id },
+        true,
+      );
     }
   },
 );
@@ -413,18 +424,9 @@ router.get(
         data: analysisRecord,
       });
     } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : String(error);
-      if (message.includes('not found')) {
-        res.status(404).json({ success: false, error: message });
-        return;
-      }
-      if (message.includes('Access denied')) {
-        res.status(403).json({ success: false, error: message });
-        return;
-      }
-
-      logger.error('Get document analysis failed', { documentId: req.params.id, error: message });
-      res.status(500).json({ success: false, error: 'Internal server error' });
+      sendDocumentRouteError(res, error, 'Get document analysis failed', 'Internal server error', {
+        documentId: req.params.id,
+      });
     }
   },
 );
@@ -464,18 +466,14 @@ router.post(
         data: qaRecord,
       });
     } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : String(error);
-      if (message.includes('not found')) {
-        res.status(404).json({ success: false, error: message });
-        return;
-      }
-      if (message.includes('Access denied')) {
-        res.status(403).json({ success: false, error: message });
-        return;
-      }
-
-      logger.error('Document Q&A failed', { documentId: req.params.id, error: message });
-      res.status(500).json({ success: false, error: message || 'Document Q&A failed' });
+      sendDocumentRouteError(
+        res,
+        error,
+        'Document Q&A failed',
+        'Document Q&A failed',
+        { documentId: req.params.id },
+        true,
+      );
     }
   },
 );
@@ -505,17 +503,14 @@ router.get(
         data: qaHistory,
       });
     } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : String(error);
-      if (message.includes('not found')) {
-        res.status(404).json({ success: false, error: message });
-        return;
-      }
-      if (message.includes('Access denied')) {
-        res.status(403).json({ success: false, error: message });
-        return;
-      }
-
-      res.status(500).json({ success: false, error: message || 'Failed to fetch Q&A history' });
+      sendDocumentRouteError(
+        res,
+        error,
+        'Failed to fetch Q&A history',
+        'Failed to fetch Q&A history',
+        { documentId: req.params.id },
+        true,
+      );
     }
   },
 );
@@ -556,17 +551,14 @@ router.post(
         data: explanation,
       });
     } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : String(error);
-      if (message.includes('not found')) {
-        res.status(404).json({ success: false, error: message });
-        return;
-      }
-      if (message.includes('Access denied')) {
-        res.status(403).json({ success: false, error: message });
-        return;
-      }
-
-      res.status(500).json({ success: false, error: message || 'Failed to explain clause' });
+      sendDocumentRouteError(
+        res,
+        error,
+        'Failed to explain clause',
+        'Failed to explain clause',
+        { documentId: req.params.id },
+        true,
+      );
     }
   },
 );

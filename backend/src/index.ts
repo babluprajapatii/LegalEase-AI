@@ -7,13 +7,16 @@ import { errorHandler, notFoundHandler } from './middleware/errorHandler';
 import { rateLimitMiddleware } from './middleware/rateLimit';
 import healthRoutes from './routes/health';
 import apiRoutes from './routes/api';
+import { requestTelemetryMiddleware } from './handlers/observability';
 import { logger } from './utils/logging';
 
 dotenv.config();
 
 const app = express();
+app.set('trust proxy', 1);
 const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : env.PORT;
 const HOST = '0.0.0.0';
+const REQUEST_TIMEOUT_MS = 55_000;
 
 app.use(
   helmet({
@@ -55,6 +58,20 @@ app.use(
   }),
 );
 
+app.use(requestTelemetryMiddleware);
+app.use((req, res, next) => {
+  const timer = setTimeout(() => {
+    if (!res.headersSent) {
+      logger.warn('HTTP request timed out', { method: req.method, path: req.path });
+      res.status(504).json({ success: false, error: 'Request timed out' });
+    }
+  }, REQUEST_TIMEOUT_MS);
+
+  const cleanup = () => clearTimeout(timer);
+  res.on('finish', cleanup);
+  res.on('close', cleanup);
+  next();
+});
 app.use(rateLimitMiddleware);
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true }));
@@ -68,6 +85,9 @@ app.use(errorHandler);
 const server = app.listen(PORT, HOST, () => {
   logger.info(`Server running on http://${HOST}:${PORT} in ${env.NODE_ENV} mode`);
 });
+server.requestTimeout = 60_000;
+server.headersTimeout = 65_000;
+server.keepAliveTimeout = 65_000;
 
 process.on('SIGTERM', () => {
   logger.info('SIGTERM received, shutting down gracefully');
