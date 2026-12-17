@@ -1,7 +1,6 @@
-import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
 import Link from 'next/link';
 import ReviewQuestion from './review-question';
+import { SAMPLE_LEASE_TEXT } from './sample-lease';
 import styles from './report.module.css';
 
 export const metadata = {
@@ -31,11 +30,8 @@ const findings = [
   },
 ];
 
-export default async function SampleReportPage() {
-  const lease = await readFile(
-    join(process.cwd(), 'public', 'samples', 'sample-lease-agreement.txt'),
-    'utf8',
-  );
+export default function SampleReportPage() {
+  const lease = SAMPLE_LEASE_TEXT;
   const clauses = new Map(
     Array.from(
       lease.matchAll(/^(\d+)\. ([^\r\n]+)\r?\n([^\r\n]+)/gm),

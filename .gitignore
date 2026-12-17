@@ -1,11 +1,25 @@
 # Dependencies
 node_modules/
+**/node_modules/
 
-# Build artifacts
+# Build artifacts & local Cloudflare / Turbo state
 .next/
+**/.next/
+.open-next/
+**/.open-next/
+.wrangler/
+**/.wrangler/
+.turbo/
+**/.turbo/
 out/
 dist/
 build/
+
+# Next.js 16 auto-generated agent file
+frontend/AGENTS.md
+
+# Local Stitch design reference exports (not used by runtime or build)
+stitch/
 
 # Environment variables — never commit real credentials
 .env

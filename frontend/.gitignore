@@ -1,4 +1,7 @@
 
-# Cloudflare generated files
+# Cloudflare & Next.js generated files
+.next/
 .open-next/
 .wrangler/
+.turbo/
+AGENTS.md
