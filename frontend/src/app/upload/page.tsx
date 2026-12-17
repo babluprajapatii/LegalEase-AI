@@ -18,7 +18,7 @@ import {
 } from '../../components/ui/Icons';
 
 /* --------------------------------
-   Constants — matches PRD/rules
+   Constants, matches PRD/rules
    -------------------------------- */
 const ALLOWED_TYPES: Record<string, string> = {
   'application/pdf': '.pdf',
@@ -27,7 +27,7 @@ const ALLOWED_TYPES: Record<string, string> = {
 };
 const MAX_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB
 
-type ProcessingStage = 'uploading' | 'validating' | 'extracting' | 'complete' | 'failed';
+type ProcessingStage = 'uploading' | 'extracting' | 'complete' | 'failed';
 
 function validateFile(file: File): string | null {
   if (!ALLOWED_TYPES[file.type]) {
@@ -51,7 +51,7 @@ function formatFileSize(bytes: number): string {
 }
 
 /**
- * Upload page — matches Figma 05-upload.png / Upload() in Figma export.
+ * Upload page, matches Figma 05-upload.png / Upload() in Figma export.
  * Drag-and-drop zone, ready preview state, stage list progress indicators,
  * sample document selector, and real GCS signed-URL upload pipeline.
  */
@@ -147,8 +147,6 @@ function UploadContent() {
         directGcsUploadFailed = true;
       }
 
-      setStage('validating');
-      setProgress(100);
 
       let base64Data: string | undefined;
       if (directGcsUploadFailed) {
@@ -164,6 +162,7 @@ function UploadContent() {
         });
       }
 
+      setStage('extracting');
       const result = await confirmUpload(token, uploadData.documentId, base64Data);
 
       if (result.processingStatus === 'failed') {
@@ -172,8 +171,6 @@ function UploadContent() {
         return;
       }
 
-      setStage('extracting');
-      await new Promise((r) => setTimeout(r, 600));
 
       setStage('complete');
       setSuccess(true);
@@ -205,7 +202,7 @@ function UploadContent() {
 
   const stageState = (target: ProcessingStage): 'done' | 'active' | 'pending' => {
     if (!stage) return 'pending';
-    const stages: ProcessingStage[] = ['uploading', 'validating', 'extracting', 'complete'];
+    const stages: ProcessingStage[] = ['uploading', 'extracting', 'complete'];
     const currentIdx = stages.indexOf(stage);
     const targetIdx = stages.indexOf(target);
 
@@ -473,7 +470,7 @@ function UploadContent() {
                 >
                   <div
                     style={{
-                      width: `${progress}%`,
+                      width: `${stage === 'uploading' ? progress : 100}%`,
                       height: '100%',
                       background: 'var(--color-primary)',
                       transition: 'width 170ms linear',
@@ -485,7 +482,7 @@ function UploadContent() {
                   style={{ color: 'var(--color-text-secondary)' }}
                   aria-live="polite"
                 >
-                  {progress}%
+                  {stage === 'uploading' ? `${progress}% uploaded` : 'Reading document…'}
                 </span>
               </div>
 
@@ -501,8 +498,7 @@ function UploadContent() {
               >
                 {[
                   { key: 'uploading', label: 'Uploading to secure storage' },
-                  { key: 'validating', label: 'Validating file format' },
-                  { key: 'extracting', label: 'Extracting text content' },
+                  { key: 'extracting', label: 'Checking the file and extracting text' },
                   { key: 'complete', label: 'Ready' },
                 ].map((s) => {
                   const state = stageState(s.key as ProcessingStage);

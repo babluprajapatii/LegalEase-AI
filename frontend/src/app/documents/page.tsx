@@ -34,7 +34,7 @@ function formatFileSize(bytes: number): string {
 type FilterStatus = 'all' | 'analyzed' | 'processing' | 'uploaded';
 
 /**
- * Documents list page — matches Figma 04-documents.png / History() in Figma export.
+ * Documents list page, matches Figma 04-documents.png / History() in Figma export.
  * All user documents with search, category filter pills, and real Firestore status badges.
  */
 function DocumentsContent() {

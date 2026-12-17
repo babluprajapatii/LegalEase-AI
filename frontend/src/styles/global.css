@@ -1491,3 +1491,46 @@ textarea:focus-visible {
     font-size: 15px;
   }
 }
+.source-dialog {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: min(36rem, calc(100% - 32px));
+  max-height: 85dvh;
+  overflow: auto;
+  padding: 24px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  color: var(--color-text-primary);
+  overflow-wrap: anywhere;
+}
+
+.source-dialog::backdrop {
+  background: rgb(0 0 0 / 50%);
+}
+
+.source-dialog p,
+.source-dialog blockquote,
+.source-dialog form {
+  margin: 12px 0 0;
+}
+
+.source-dialog blockquote {
+  padding: 12px;
+  background: var(--color-background);
+  white-space: pre-wrap;
+}
+
+.site-footer,.site-footer nav { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:1rem; }
+.site-footer { border-top:1px solid var(--color-border); padding:1.25rem clamp(1rem,5vw,4rem); }
+body:has(.sidebar) .site-footer { margin-left:var(--sidebar-width); }
+.policy-page { width:min(100%,48rem); margin:auto; padding:clamp(1rem,5vw,4rem); line-height:1.7; }
+.policy-page h1 { margin:1rem 0; }
+.authenticated-content,.app-layout { min-width:0; overflow-wrap:anywhere; }
+@media(max-width:768px){
+ body:has(.sidebar) .site-footer { margin-left:0; }
+ .authenticated-content [style*="grid-template-columns"],.landing-hero {grid-template-columns:minmax(0,1fr)!important;}
+ .authenticated-content [style*="overflow-x: auto"]:has(>button){flex-wrap:wrap;}
+ .authenticated-content input,.authenticated-content select,img {max-width:100%;}
+}

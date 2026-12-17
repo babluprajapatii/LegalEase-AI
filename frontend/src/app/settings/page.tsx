@@ -6,7 +6,7 @@ import Sidebar from '../../components/Sidebar';
 import { useAuth } from '../../lib/auth-context';
 
 /**
- * Settings page — matches Figma Settings() screen in exported Figma UI.
+ * Settings page, matches Figma Settings() screen in exported Figma UI.
  * Shows Account metadata, AI Limitations, Privacy info, Danger zone, and Sign Out.
  */
 function SettingsContent() {

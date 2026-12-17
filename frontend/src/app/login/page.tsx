@@ -7,7 +7,7 @@ import { useAuth } from '../../lib/auth-context';
 import { IconDocument, IconGoogle, IconWarning } from '../../components/ui/Icons';
 
 /**
- * Login page — matches Figma 02-login.png / Auth() in Figma export.
+ * Login page, matches Figma 02-login.png / Auth() in Figma export.
  * Centered card with Google OAuth sign-in, handling real Firebase Auth state.
  */
 export default function LoginPage() {

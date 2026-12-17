@@ -13,7 +13,7 @@ import {
 } from '../components/ui/Icons';
 
 /**
- * Landing page — matches Figma 01-landing1.png / Landing() in Figma export.
+ * Landing page, matches Figma 01-landing1.png / Landing() in Figma export.
  * Header with logo + Sign In CTA, split Hero section with preview graphic,
  * 4 capability cards, private security banner, and general legal disclaimer footer.
  */
@@ -59,7 +59,7 @@ export default function Home() {
           background: 'var(--color-surface)',
         }}
       >
-        <Logo />
+        <Link href="/" aria-label="LegalEase-AI home"><Logo /></Link>
         <nav>
           {user ? (
             <Link
@@ -123,7 +123,7 @@ export default function Home() {
         >
           <div style={{ maxWidth: 620 }}>
             <span className="t-label" style={{ color: 'var(--color-secondary)' }}>
-              Modern legal clarity, responsible AI
+              Contract review
             </span>
             <h1
               style={{
@@ -134,14 +134,14 @@ export default function Home() {
                 margin: '12px 0 16px',
               }}
             >
-              Understand your legal documents without being a legal expert.
+              Review your contract before you sign.
             </h1>
             <p
               className="t-body-lg"
               style={{ color: 'var(--color-text-secondary)', maxWidth: 540 }}
             >
               LegalEase-AI reads your contracts, leases, and agreements and explains them in plain
-              language — with sources, so you always know where each insight comes from.
+              language, with sources, so you always know where each insight comes from.
             </p>
             <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginTop: 28 }}>
               <Link
@@ -162,8 +162,8 @@ export default function Home() {
               >
                 Upload a Document <IconArrowRight size={18} />
               </Link>
-              <a
-                href="#how"
+              <Link
+                href="/sample-report"
                 style={{
                   display: 'inline-flex',
                   alignItems: 'center',
@@ -178,8 +178,8 @@ export default function Home() {
                   color: 'var(--color-primary)',
                 }}
               >
-                Learn How It Works
-              </a>
+                View a Sample Report
+              </Link>
             </div>
             <p
               className="t-caption"
@@ -269,29 +269,6 @@ export default function Home() {
         </section>
       </main>
 
-      {/* Footer */}
-      <footer
-        style={{
-          borderTop: '1px solid var(--color-border)',
-          padding: '32px clamp(16px, 4vw, 48px)',
-          display: 'flex',
-          flexDirection: 'column',
-          gap: 16,
-          background: 'var(--color-surface)',
-        }}
-      >
-        <p className="t-body-sm" style={{ color: 'var(--color-text-secondary)' }}>
-          LegalEase-AI provides automated legal document analysis for educational and informational
-          purposes only. It is not a substitute for professional legal advice from a licensed
-          attorney.
-        </p>
-        <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
-          <Logo small />
-          <p className="t-caption" style={{ color: 'var(--color-text-muted)' }}>
-            LegalEase-AI helps you understand legal documents. It does not replace a lawyer.
-          </p>
-        </div>
-      </footer>
     </div>
   );
 }
@@ -376,7 +353,7 @@ function HeroGraphic() {
           }}
         >
           <span className="t-body-sm">
-            This is a 12-month lease with an auto-renewal clause.{' '}
+            This sample lease sets monthly rent at $2,500.{' '}
             <span style={{ color: 'var(--color-secondary)', fontWeight: 500 }}>
               Section 12.3 · Page 11
             </span>

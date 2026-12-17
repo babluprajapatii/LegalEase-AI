@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState, use } from 'react';
 import Link from 'next/link';
+import SourceDialog from '../../../../components/ui/SourceDialog';
 import ProtectedRoute from '../../../../components/ProtectedRoute';
 import Sidebar from '../../../../components/Sidebar';
 import StatusBadge from '../../../../components/ui/StatusBadge';
@@ -33,6 +34,17 @@ function NextStepsContent({ documentId }: { documentId: string }) {
   // Interactive Checklist State
   const [completedItems, setCompletedItems] = useState<Record<string, boolean>>({});
   const [copiedQuestion, setCopiedQuestion] = useState<string | null>(null);
+  const checklistKey = record
+    ? `legalease:checklist:${record.userId}:${documentId}:${record.timestamp}`
+    : null;
+
+  useEffect(() => {
+    try {
+      setCompletedItems(checklistKey ? JSON.parse(localStorage.getItem(checklistKey) ?? '{}') : {});
+    } catch {
+      setCompletedItems({});
+    }
+  }, [checklistKey]);
 
   // Citation Drawer state
   const [selectedCitation, setSelectedCitation] = useState<{
@@ -40,6 +52,7 @@ function NextStepsContent({ documentId }: { documentId: string }) {
     text: string;
     section?: string;
     page?: number;
+    excerpt?: boolean;
   } | null>(null);
 
   useEffect(() => {
@@ -66,7 +79,13 @@ function NextStepsContent({ documentId }: { documentId: string }) {
   }, [user, token, documentId]);
 
   const toggleChecklist = (id: string) => {
-    setCompletedItems((prev) => ({ ...prev, [id]: !prev[id] }));
+    const next = { ...completedItems, [id]: !completedItems[id] };
+    setCompletedItems(next);
+    try {
+      if (checklistKey) localStorage.setItem(checklistKey, JSON.stringify(next));
+    } catch {
+      // The checklist remains usable when browser storage is unavailable.
+    }
   };
 
   const handleCopyQuestion = (text: string) => {
@@ -314,7 +333,7 @@ function NextStepsContent({ documentId }: { documentId: string }) {
             >
               <div>
                 <h2 className="t-h3" style={{ fontSize: 18 }}>
-                  ✅ Action Items & Obligation Checklist
+                   Action Items & Obligation Checklist
                 </h2>
                 <p
                   className="t-body-sm"
@@ -485,7 +504,7 @@ function NextStepsContent({ documentId }: { documentId: string }) {
                 className="t-h3"
                 style={{ fontSize: 17, marginBottom: 6, color: 'var(--color-warning)' }}
               >
-                ⚖️ Questions for Your Attorney Consultation
+                ⚖ Questions for Your Attorney Consultation
               </h2>
               <p
                 className="t-body-sm"
@@ -537,7 +556,7 @@ function NextStepsContent({ documentId }: { documentId: string }) {
                           cursor: 'pointer',
                         }}
                       >
-                        {copiedQuestion === question ? '✓ Copied!' : '📋 Copy Question'}
+                        {copiedQuestion === question ? '✓ Copied!' : ' Copy Question'}
                       </button>
                     </div>
                   </div>
@@ -561,7 +580,7 @@ function NextStepsContent({ documentId }: { documentId: string }) {
                 className="t-h3"
                 style={{ fontSize: 17, marginBottom: 6, color: 'var(--color-info)' }}
               >
-                📋 Information & Document Checklist
+                 Information & Document Checklist
               </h2>
               <p
                 className="t-body-sm"
@@ -576,7 +595,7 @@ function NextStepsContent({ documentId }: { documentId: string }) {
                   className="t-h4"
                   style={{ fontSize: 14, marginBottom: 8, color: 'var(--color-text-primary)' }}
                 >
-                  💬 Counterparty Clarifications
+                   Counterparty Clarifications
                 </h3>
                 <ul
                   style={{
@@ -608,7 +627,7 @@ function NextStepsContent({ documentId }: { documentId: string }) {
                     className="t-h4"
                     style={{ fontSize: 14, marginBottom: 8, color: 'var(--color-warning)' }}
                   >
-                    🔍 Missing or Unspecified Information
+                     Missing or Unspecified Information
                   </h3>
                   <ul
                     style={{
@@ -680,130 +699,7 @@ function NextStepsContent({ documentId }: { documentId: string }) {
 
         {/* Grounding Source Citation Slide-Over / Modal */}
         {selectedCitation && (
-          <div
-            style={{
-              position: 'fixed',
-              inset: 0,
-              background: 'rgba(0,0,0,0.5)',
-              backdropFilter: 'blur(2px)',
-              zIndex: 1000,
-              display: 'flex',
-              justifyContent: 'flex-end',
-            }}
-          >
-            <div
-              style={{
-                background: 'var(--color-surface)',
-                borderLeft: '1px solid var(--color-border)',
-                maxWidth: '500px',
-                width: '100%',
-                height: '100%',
-                padding: '24px',
-                display: 'flex',
-                flexDirection: 'column',
-                justifyContent: 'space-between',
-                boxShadow: 'var(--shadow-elevated)',
-              }}
-            >
-              <div>
-                <div
-                  style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    marginBottom: '20px',
-                    borderBottom: '1px solid var(--color-border)',
-                    paddingBottom: '12px',
-                  }}
-                >
-                  <h3 style={{ fontSize: '18px', fontWeight: 600 }}>Source Grounding Citation</h3>
-                  <button
-                    type="button"
-                    onClick={() => setSelectedCitation(null)}
-                    style={{
-                      background: 'none',
-                      border: 'none',
-                      fontSize: '20px',
-                      fontWeight: 'bold',
-                      cursor: 'pointer',
-                      color: 'var(--color-text-secondary)',
-                    }}
-                  >
-                    ✕
-                  </button>
-                </div>
-
-                <div style={{ marginBottom: '16px' }}>
-                  <span
-                    style={{
-                      fontSize: '12px',
-                      fontWeight: 600,
-                      color: 'var(--color-primary)',
-                      textTransform: 'uppercase',
-                    }}
-                  >
-                    {selectedCitation.title}
-                  </span>
-                  {selectedCitation.section && (
-                    <p
-                      style={{
-                        fontSize: '13px',
-                        color: 'var(--color-text-secondary)',
-                        fontFamily: 'monospace',
-                        marginTop: '4px',
-                      }}
-                    >
-                      Section: {selectedCitation.section}{' '}
-                      {selectedCitation.page ? `· Page ${selectedCitation.page}` : ''}
-                    </p>
-                  )}
-                </div>
-
-                <div
-                  style={{
-                    background: 'var(--color-background)',
-                    border: '1px solid var(--color-border)',
-                    borderRadius: '8px',
-                    padding: '16px',
-                    fontSize: '13px',
-                    lineHeight: 1.6,
-                    color: 'var(--color-text-primary)',
-                    maxHeight: '400px',
-                    overflowY: 'auto',
-                    whiteSpace: 'pre-wrap',
-                    fontFamily: 'monospace',
-                  }}
-                >
-                  "{selectedCitation.text}"
-                </div>
-              </div>
-
-              <div
-                style={{
-                  paddingTop: '16px',
-                  borderTop: '1px solid var(--color-border)',
-                  display: 'flex',
-                  justifyContent: 'flex-end',
-                }}
-              >
-                <button
-                  type="button"
-                  onClick={() => setSelectedCitation(null)}
-                  className="le-btn le-btn-primary"
-                  style={{
-                    height: 36,
-                    padding: '0 16px',
-                    borderRadius: 'var(--radius-md)',
-                    background: 'var(--color-primary)',
-                    color: '#fff',
-                    border: 'none',
-                  }}
-                >
-                  Close Drawer
-                </button>
-              </div>
-            </div>
-          </div>
+          <SourceDialog citation={selectedCitation} onClose={() => setSelectedCitation(null)} />
         )}
       </main>
     </div>

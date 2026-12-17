@@ -273,7 +273,7 @@ function CompareContent() {
                 >
                   {comparing
                     ? 'Analyzing Structural & Clause Differences...'
-                    : '⚡ Run AI Document Comparison'}
+                    : ' Run AI Document Comparison'}
                 </button>
               </div>
 
@@ -321,6 +321,23 @@ function CompareContent() {
                       {comparisonResult.results.summary}
                     </p>
 
+                    {comparisonResult.results.differences.some((change) => change.riskImpact === 'high') && (
+                      <section style={{ marginBottom: 16 }} aria-labelledby="priority-changes">
+                        <h3 id="priority-changes">Changes to review first</h3>
+                        <ul style={{ paddingInlineStart: 24 }}>
+                          {comparisonResult.results.differences
+                            .filter((change) => change.riskImpact === 'high')
+                            .slice(0, 3)
+                            .map((change) => (
+                              <li key={change.id}>
+                                <a href={`#comparison-change-${change.id}`}>{change.title}</a>
+                                <p>{change.explanation}</p>
+                              </li>
+                            ))}
+                        </ul>
+                      </section>
+                    )}
+
                     {/* Diff Counters */}
                     <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
                       <span className="badge badge-success">
@@ -348,7 +365,7 @@ function CompareContent() {
                         alignItems: 'flex-start',
                       }}
                     >
-                      <span style={{ fontSize: 20 }}>⚠️</span>
+                      <span style={{ fontSize: 20 }}></span>
                       <div
                         style={{
                           fontSize: 13,
@@ -371,6 +388,7 @@ function CompareContent() {
                     {comparisonResult.results.differences.map((diff) => (
                       <div
                         key={diff.id}
+                        id={`comparison-change-${diff.id}`}
                         style={{
                           background: 'var(--color-surface)',
                           border: '1px solid var(--color-border)',

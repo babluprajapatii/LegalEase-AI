@@ -1,0 +1,130 @@
+.report {
+  width: 100%;
+  max-width: 1100px;
+  margin-inline: auto;
+  padding: 0 clamp(16px, 4vw, 48px) 36px;
+  line-height: 1.6;
+}
+
+.header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px 20px;
+  padding-block: 14px;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.header a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--color-primary);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.intro {
+  padding-block: clamp(28px, 6vw, 60px) 32px;
+}
+
+.intro h1 {
+  margin-block: 4px 10px;
+  font-size: clamp(2rem, 5vw, 3.5rem);
+  line-height: 1.12;
+  letter-spacing: -0.035em;
+}
+
+.intro p {
+  max-width: 61ch;
+}
+
+.label {
+  font-size: 0.875rem;
+  font-weight: 650;
+  color: var(--color-primary);
+}
+
+.columns {
+  display: grid;
+  gap: 20px;
+}
+
+@media (min-width: 760px) {
+  .columns {
+    grid-template-columns: minmax(0, 1.8fr) minmax(0, 1fr);
+    gap: 24px;
+  }
+}
+
+.columns h2 {
+  margin-bottom: 12px;
+  font-size: 1.25rem;
+}
+
+.card {
+  margin-bottom: 14px;
+  padding: clamp(16px, 3vw, 24px);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+}
+
+.card h3 {
+  font-size: 1.1rem;
+  line-height: 1.35;
+}
+
+.card p {
+  margin-top: 8px;
+}
+
+.card details {
+  margin-top: 12px;
+  border-top: 1px solid var(--color-border);
+}
+
+.card summary {
+  align-content: center;
+  min-height: 44px;
+  padding-block: 8px;
+  color: var(--color-primary);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.card summary:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.card blockquote {
+  margin: 4px 0 0;
+  padding: 12px 16px;
+  border-left: 3px solid var(--color-primary);
+  background: var(--color-primary-light);
+}
+
+.dates dt {
+  margin-top: 10px;
+  font-weight: 650;
+}
+
+.dates dd {
+  margin-left: 0;
+}
+
+.card button {
+  min-height: 44px;
+  margin-top: 12px;
+}
+
+.card .copyStatus:empty {
+  margin: 0;
+}
+
+.footer {
+  margin-top: 16px;
+  color: var(--color-text-secondary);
+  font-size: 0.875rem;
+}

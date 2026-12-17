@@ -3,7 +3,17 @@ import tsParser from '@typescript-eslint/parser';
 
 export default [
   {
-    ignores: ['node_modules/', '.next/', 'dist/', 'backend/dist/', 'frontend/out/'],
+    ignores: [
+      '**/node_modules/**',
+      '**/.next/**',
+      '**/.open-next/**',
+      '**/.wrangler/**',
+      '**/.turbo/**',
+      '**/dist/**',
+      '**/backend/dist/**',
+      '**/frontend/out/**',
+      '**/coverage/**',
+    ],
   },
   {
     languageOptions: {

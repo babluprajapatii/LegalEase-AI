@@ -1,4 +1,5 @@
 import '../styles/global.css';
+import Link from 'next/link';
 import { AuthProvider } from '../lib/auth-context';
 
 export const metadata = {
@@ -26,6 +27,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           <div className="app-layout" id="main-content" role="main">
             {children}
           </div>
+          <footer className="site-footer">
+            <Link href="/">&copy; {new Date().getFullYear()} LegalEase-AI</Link>
+            <nav aria-label="Footer"><Link href="/privacy">Privacy policy</Link><Link href="/terms">Terms and conditions</Link></nav>
+          </footer>
           <div id="sr-announcements" className="sr-only" aria-live="polite" aria-atomic="true" />
         </AuthProvider>
       </body>

@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState, use } from 'react';
 import Link from 'next/link';
+import SourceDialog from '../../../components/ui/SourceDialog';
 import ProtectedRoute from '../../../components/ProtectedRoute';
 import Sidebar from '../../../components/Sidebar';
 import StatusBadge from '../../../components/ui/StatusBadge';
@@ -36,6 +37,7 @@ function AnalysisContent({ documentId }: { documentId: string }) {
   const [qaHistory, setQaHistory] = useState<QASessionRecord[]>([]);
   const [qaQuestion, setQaQuestion] = useState('');
   const [askingQA, setAskingQA] = useState(false);
+  const [copyStatus, setCopyStatus] = useState('');
 
   // Explain Clause State
   const [explainingClause, setExplainingClause] = useState<ExplainClauseOutput | null>(null);
@@ -47,6 +49,7 @@ function AnalysisContent({ documentId }: { documentId: string }) {
     text: string;
     section?: string;
     page?: number;
+    excerpt?: boolean;
   } | null>(null);
 
   const fetchRecord = async () => {
@@ -246,6 +249,23 @@ function AnalysisContent({ documentId }: { documentId: string }) {
 
   const { results } = record;
 
+  const copyReviewBrief = async () => {
+    const brief = [
+      results.summary,
+      ...results.risks.map((risk) =>
+        [risk.clauseName, risk.whyAttention, risk.suggestedQuestion].filter(Boolean).join('\n'),
+      ),
+      ...results.importantDates.map((item) => `${item.date}, ${item.description}`),
+      results.disclaimer,
+    ].join('\n\n');
+    try {
+      await navigator.clipboard.writeText(brief);
+      setCopyStatus('Review brief copied.');
+    } catch {
+      setCopyStatus('Clipboard unavailable. You can use Export Report.');
+    }
+  };
+
   return (
     <div className="authenticated-layout">
       <Sidebar />
@@ -275,7 +295,7 @@ function AnalysisContent({ documentId }: { documentId: string }) {
                   ← Documents
                 </Link>
                 <StatusBadge status="complete" />
-                <span className="badge badge-ai">Grounded AI</span>
+                <span className="badge badge-ai">{record.modelName?.includes('fallback') ? 'Limited analysis' : 'AI analysis'}</span>
               </div>
               <h1 style={{ fontSize: '24px', fontWeight: 700, color: 'var(--color-text-primary)' }}>
                 Legal Analysis Report
@@ -304,7 +324,7 @@ function AnalysisContent({ documentId }: { documentId: string }) {
                   gap: '4px',
                 }}
               >
-                ✅ Next Steps
+                 Next Steps
               </Link>
               <Link
                 href={`/compare?doc1=${documentId}`}
@@ -317,7 +337,7 @@ function AnalysisContent({ documentId }: { documentId: string }) {
                   gap: '4px',
                 }}
               >
-                ⚡ Compare
+                 Compare
               </Link>
               <button
                 onClick={handleReanalyze}
@@ -325,7 +345,7 @@ function AnalysisContent({ documentId }: { documentId: string }) {
                 className="btn-secondary"
                 style={{ fontSize: '13px' }}
               >
-                🔄 {analyzing ? 'Analyzing...' : 'Re-analyze'}
+                 {analyzing ? 'Analyzing...' : 'Re-analyze'}
               </button>
               <button
                 onClick={() => window.print()}
@@ -334,10 +354,14 @@ function AnalysisContent({ documentId }: { documentId: string }) {
               >
                 Export Report
               </button>
+              <button type="button" className="btn-secondary" onClick={copyReviewBrief}>
+                Copy review brief
+              </button>
+              <span role="status">{copyStatus}</span>
             </div>
           </div>
 
-          {/* Educational AI Disclaimer Banner — design.md §12 */}
+          {/* Educational AI Disclaimer Banner, design.md §12 */}
           <div
             style={{
               background: 'var(--color-warning-bg)',
@@ -349,7 +373,7 @@ function AnalysisContent({ documentId }: { documentId: string }) {
               alignItems: 'flex-start',
             }}
           >
-            <span style={{ fontSize: '20px', lineHeight: 1 }}>⚠️</span>
+            <span style={{ fontSize: '20px', lineHeight: 1 }}></span>
             <div style={{ fontSize: '13px', color: 'var(--color-text-primary)', lineHeight: 1.5 }}>
               <strong style={{ color: 'var(--color-warning)' }}>
                 EDUCATIONAL PURPOSE DISCLAIMER:
@@ -357,6 +381,132 @@ function AnalysisContent({ documentId }: { documentId: string }) {
               {results.disclaimer}
             </div>
           </div>
+
+          <section aria-labelledby="report-overview" className="card" style={{ padding: '24px' }}>
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 280px), 1fr))',
+                gap: '24px',
+              }}
+            >
+              <div>
+                <h2 id="report-overview" style={{ fontSize: '18px', fontWeight: 650 }}>
+                  In short
+                </h2>
+                <p style={{ marginTop: '8px', lineHeight: 1.65, whiteSpace: 'pre-line' }}>
+                  {results.summary}
+                </p>
+                {results.importantDates.length > 0 && (
+                  <>
+                    <h3 style={{ marginTop: '16px', fontSize: '15px' }}>Key dates</h3>
+                    <ul style={{ paddingInlineStart: '20px' }}>
+                      {results.importantDates.slice(0, 3).map((item) => (
+                        <li key={item.id}>
+                          <strong>{item.date}</strong>, {item.description}
+                        </li>
+                      ))}
+                    </ul>
+                  </>
+                )}
+                {results.uncertaintyNotes?.map((note, index) => (
+                  <p
+                    key={index}
+                    style={{ marginTop: '10px', color: 'var(--color-warning)', fontSize: '13px' }}
+                  >
+                    {note}
+                  </p>
+                ))}
+              </div>
+              <div>
+                <h2 style={{ fontSize: '18px', fontWeight: 650 }}>Review these first</h2>
+                {results.risks.length === 0 ? (
+                  <p style={{ marginTop: '8px', color: 'var(--color-text-secondary)' }}>
+                    No review flags were returned. Check the clauses and source text before relying
+                    on the report.
+                  </p>
+                ) : (
+                  <ul
+                    style={{
+                      display: 'grid',
+                      gap: '10px',
+                      margin: '10px 0 0',
+                      padding: 0,
+                      listStyle: 'none',
+                    }}
+                  >
+                    {results.risks.slice(0, 3).map((risk) => {
+                      const clause = results.clauses.find(
+                        (item) => item.name.toLowerCase() === risk.clauseName.toLowerCase(),
+                      );
+                      return (
+                        <li
+                          key={risk.id}
+                          style={{
+                            display: 'flex',
+                            alignItems: 'flex-start',
+                            justifyContent: 'space-between',
+                            gap: '12px',
+                            padding: '12px',
+                            border: '1px solid var(--color-border)',
+                            borderRadius: '8px',
+                          }}
+                        >
+                          <div>
+                            <strong style={{ fontSize: '14px' }}>{risk.clauseName}</strong>
+                            <p
+                              style={{
+                                marginTop: '4px',
+                                fontSize: '13px',
+                                color: 'var(--color-text-secondary)',
+                              }}
+                            >
+                              {risk.whyAttention}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            className="btn-secondary"
+                            style={{ flexShrink: 0, fontSize: '12px' }}
+                            onClick={() => {
+                              setSelectedCitation({
+                                title: risk.clauseName,
+                                text: clause?.originalText || risk.description,
+                                excerpt: Boolean(clause?.originalText?.trim()),
+                                section: risk.section || clause?.section,
+                                page: risk.page || clause?.page,
+                              });
+                            }}
+                          >
+                            View source
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </div>
+            </div>
+            <div
+              style={{
+                display: 'flex',
+                flexWrap: 'wrap',
+                gap: '8px 20px',
+                marginTop: '20px',
+                paddingTop: '16px',
+                borderTop: '1px solid var(--color-border)',
+                fontSize: '13px',
+                color: 'var(--color-text-secondary)',
+              }}
+            >
+              <span>{results.clauses.length} clauses</span>
+              <span>{results.obligations.length} obligations</span>
+              <span>{results.importantDates.length} dates identified</span>
+              <Link href={`/documents/${documentId}/next-steps`} style={{ color: 'var(--color-primary)' }}>
+                Review next steps →
+              </Link>
+            </div>
+          </section>
 
           {/* Navigation Tabs */}
           <div
@@ -368,24 +518,24 @@ function AnalysisContent({ documentId }: { documentId: string }) {
             }}
           >
             {[
-              { id: 'summary', label: 'Executive Summary', icon: '📝' },
+              { id: 'summary', label: 'Review flags', icon: '' },
               {
                 id: 'clauses',
                 label: `Key Clauses & Risks (${results.clauses.length})`,
-                icon: '🛡️',
+                icon: '',
               },
               {
                 id: 'obligations',
                 label: `Obligations (${results.obligations.length})`,
-                icon: '📋',
+                icon: '',
               },
               {
                 id: 'dates',
                 label: `Important Dates (${results.importantDates.length})`,
-                icon: '📅',
+                icon: '',
               },
-              { id: 'guidance', label: 'Actionable Guidance', icon: '💡' },
-              { id: 'qa', label: `Grounded Q&A (${qaHistory.length})`, icon: '💬' },
+              { id: 'guidance', label: 'Actionable Guidance', icon: '' },
+              { id: 'qa', label: `Grounded Q&A (${qaHistory.length})`, icon: '' },
             ].map((tab) => (
               <button
                 key={tab.id}
@@ -422,31 +572,15 @@ function AnalysisContent({ documentId }: { documentId: string }) {
             <div
               style={{
                 display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 300px), 1fr))',
                 gap: '24px',
               }}
             >
               <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
-                <div className="card" style={{ padding: '24px' }}>
-                  <h2 style={{ fontSize: '18px', fontWeight: 600, marginBottom: '16px' }}>
-                    Executive Summary
-                  </h2>
-                  <p
-                    style={{
-                      color: 'var(--color-text-primary)',
-                      lineHeight: 1.6,
-                      fontSize: '15px',
-                      whiteSpace: 'pre-line',
-                    }}
-                  >
-                    {results.summary}
-                  </p>
-                </div>
-
                 {/* Key Risk Highlights */}
                 <div className="card" style={{ padding: '24px' }}>
                   <h3 style={{ fontSize: '16px', fontWeight: 600, marginBottom: '16px' }}>
-                    🚨 Priority Attention Areas
+                     Priority Attention Areas
                   </h3>
                   {results.risks.length === 0 ? (
                     <p
@@ -497,7 +631,7 @@ function AnalysisContent({ documentId }: { documentId: string }) {
                             }}
                           >
                             <span style={{ color: 'var(--color-primary)', fontWeight: 500 }}>
-                              💡 Ask Lawyer: "{risk.suggestedQuestion}"
+                               Ask Lawyer: "{risk.suggestedQuestion}"
                             </span>
                             <button
                               onClick={() =>
@@ -559,7 +693,7 @@ function AnalysisContent({ documentId }: { documentId: string }) {
                     >
                       <span style={{ color: 'var(--color-text-secondary)' }}>Grounding Status</span>
                       <span style={{ color: 'var(--color-success)', fontWeight: 600 }}>
-                        100% Grounded
+                        {results.grounded ? 'Document-based' : 'Limited evidence'}
                       </span>
                     </div>
                     <div
@@ -609,7 +743,7 @@ function AnalysisContent({ documentId }: { documentId: string }) {
                         marginBottom: '12px',
                       }}
                     >
-                      🔍 Missing / Omitted Details
+                       Missing / Omitted Details
                     </h3>
                     <ul
                       style={{
@@ -636,7 +770,7 @@ function AnalysisContent({ documentId }: { documentId: string }) {
             <div
               style={{
                 display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 320px), 1fr))',
                 gap: '20px',
               }}
             >
@@ -678,7 +812,7 @@ function AnalysisContent({ documentId }: { documentId: string }) {
                               fontFamily: 'monospace',
                             }}
                           >
-                            {clause.section} {clause.page ? `· Page ${clause.page}` : ''}
+                            {clause.section} {clause.page ? `· Unverified page ${clause.page}` : ''}
                           </span>
                         )}
                       </div>
@@ -735,13 +869,14 @@ function AnalysisContent({ documentId }: { documentId: string }) {
                         className="btn-secondary"
                         style={{ padding: '4px 8px', fontSize: '12px' }}
                       >
-                        💡 Explain Clause
+                         Explain Clause
                       </button>
                       <button
                         onClick={() =>
                           setSelectedCitation({
                             title: clause.name,
                             text: clause.originalText || clause.description,
+                            excerpt: Boolean(clause.originalText?.trim()),
                             section: clause.section,
                             page: clause.page,
                           })
@@ -820,7 +955,7 @@ function AnalysisContent({ documentId }: { documentId: string }) {
                             fontWeight: 500,
                           }}
                         >
-                          {ob.deadline || 'Ongoing'}
+                          {ob.deadline || 'No deadline identified'}
                         </td>
                         <td style={{ padding: '12px', textAlign: 'right' }}>
                           <button
@@ -886,7 +1021,7 @@ function AnalysisContent({ documentId }: { documentId: string }) {
                           fontSize: '14px',
                         }}
                       >
-                        📅 {item.date}
+                         {item.date}
                       </div>
                       <div>
                         <h3 style={{ fontSize: '15px', fontWeight: 600 }}>{item.description}</h3>
@@ -898,7 +1033,7 @@ function AnalysisContent({ documentId }: { documentId: string }) {
                               marginTop: '2px',
                             }}
                           >
-                            ⚡ Action: {item.actionRequired}
+                             Action: {item.actionRequired}
                           </p>
                         )}
                       </div>
@@ -949,7 +1084,7 @@ function AnalysisContent({ documentId }: { documentId: string }) {
                     marginBottom: '16px',
                   }}
                 >
-                  ✅ Recommended Next Steps
+                   Recommended Next Steps
                 </h3>
                 <ul
                   style={{
@@ -989,7 +1124,7 @@ function AnalysisContent({ documentId }: { documentId: string }) {
                     marginBottom: '16px',
                   }}
                 >
-                  ⚖️ Questions for Legal Consultation
+                  ⚖ Questions for Legal Consultation
                 </h3>
                 <ul
                   style={{
@@ -1029,7 +1164,7 @@ function AnalysisContent({ documentId }: { documentId: string }) {
                     marginBottom: '16px',
                   }}
                 >
-                  💬 Counterparty Clarifications
+                   Counterparty Clarifications
                 </h3>
                 <ul
                   style={{
@@ -1066,7 +1201,7 @@ function AnalysisContent({ documentId }: { documentId: string }) {
               {/* Q&A Input Form */}
               <div className="card" style={{ padding: '24px' }}>
                 <h2 style={{ fontSize: '18px', fontWeight: 600, marginBottom: '8px' }}>
-                  💬 Grounded Document Q&A Assistant
+                   Grounded Document Q&A Assistant
                 </h2>
                 <p
                   style={{
@@ -1096,7 +1231,7 @@ function AnalysisContent({ documentId }: { documentId: string }) {
                       className="btn-secondary"
                       style={{ padding: '6px 12px', fontSize: '12px', borderRadius: '16px' }}
                     >
-                      💡 {suggested}
+                       {suggested}
                     </button>
                   ))}
                 </div>
@@ -1141,7 +1276,7 @@ function AnalysisContent({ documentId }: { documentId: string }) {
                     }}
                   >
                     <span style={{ fontSize: '32px', display: 'block', marginBottom: '8px' }}>
-                      🔍
+                      
                     </span>
                     <p style={{ fontSize: '14px' }}>
                       No questions asked yet for this document. Use the suggestions above or type
@@ -1179,7 +1314,7 @@ function AnalysisContent({ documentId }: { documentId: string }) {
                         <span
                           className={`badge ${qa.confidence === 'highly confident' ? 'badge-success' : qa.confidence === 'limited information' ? 'badge-error' : 'badge-warning'}`}
                         >
-                          {qa.confidence}
+                          {qa.confidence === 'limited information' ? 'Limited information' : 'Review the evidence'}
                         </span>
                       </div>
 
@@ -1194,7 +1329,7 @@ function AnalysisContent({ documentId }: { documentId: string }) {
                             color: 'var(--color-text-primary)',
                           }}
                         >
-                          ℹ️ <strong>Not Found in Document:</strong> The requested information was
+                          ℹ <strong>Not Found in Document:</strong> The requested information was
                           not found in the extracted text.
                         </div>
                       )}
@@ -1225,7 +1360,7 @@ function AnalysisContent({ documentId }: { documentId: string }) {
                               marginBottom: '6px',
                             }}
                           >
-                            📌 Grounded Text Sources ({qa.sources.length}):
+                             Grounded Text Sources ({qa.sources.length}):
                           </span>
                           <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
                             {qa.sources.map((src, idx) => (
@@ -1240,7 +1375,7 @@ function AnalysisContent({ documentId }: { documentId: string }) {
                                 }}
                               >
                                 "{src.text}" {src.section ? `· ${src.section}` : ''}{' '}
-                                {src.page ? `(Page ${src.page})` : ''}
+                                {src.page ? `(Unverified page ${src.page})` : ''}
                               </div>
                             ))}
                           </div>
@@ -1292,7 +1427,7 @@ function AnalysisContent({ documentId }: { documentId: string }) {
                     paddingBottom: '12px',
                   }}
                 >
-                  <h3 style={{ fontSize: '18px', fontWeight: 600 }}>💡 Explain This Clause</h3>
+                  <h3 style={{ fontSize: '18px', fontWeight: 600 }}> Explain This Clause</h3>
                   <button
                     onClick={() => setExplainingClause(null)}
                     style={{
@@ -1432,117 +1567,7 @@ function AnalysisContent({ documentId }: { documentId: string }) {
 
         {/* Grounding Source Citation Slide-Over / Modal */}
         {selectedCitation && (
-          <div
-            style={{
-              position: 'fixed',
-              inset: 0,
-              background: 'rgba(0,0,0,0.5)',
-              backdropFilter: 'blur(2px)',
-              zIndex: 1000,
-              display: 'flex',
-              justifyContent: 'flex-end',
-            }}
-          >
-            <div
-              style={{
-                background: 'var(--color-surface)',
-                borderLeft: '1px solid var(--color-border)',
-                maxWidth: '500px',
-                width: '100%',
-                height: '100%',
-                padding: '24px',
-                display: 'flex',
-                flexDirection: 'column',
-                justifyContent: 'space-between',
-                boxShadow: 'var(--shadow-elevated)',
-              }}
-            >
-              <div>
-                <div
-                  style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    marginBottom: '20px',
-                    borderBottom: '1px solid var(--color-border)',
-                    paddingBottom: '12px',
-                  }}
-                >
-                  <h3 style={{ fontSize: '18px', fontWeight: 600 }}>Source Grounding Citation</h3>
-                  <button
-                    onClick={() => setSelectedCitation(null)}
-                    style={{
-                      background: 'none',
-                      border: 'none',
-                      fontSize: '20px',
-                      fontWeight: 'bold',
-                      cursor: 'pointer',
-                      color: 'var(--color-text-secondary)',
-                    }}
-                  >
-                    ✕
-                  </button>
-                </div>
-
-                <div style={{ marginBottom: '16px' }}>
-                  <span
-                    style={{
-                      fontSize: '12px',
-                      fontWeight: 600,
-                      color: 'var(--color-primary)',
-                      textTransform: 'uppercase',
-                    }}
-                  >
-                    {selectedCitation.title}
-                  </span>
-                  {selectedCitation.section && (
-                    <p
-                      style={{
-                        fontSize: '13px',
-                        color: 'var(--color-text-secondary)',
-                        fontFamily: 'monospace',
-                        marginTop: '4px',
-                      }}
-                    >
-                      Section: {selectedCitation.section}{' '}
-                      {selectedCitation.page ? `· Page ${selectedCitation.page}` : ''}
-                    </p>
-                  )}
-                </div>
-
-                <div
-                  style={{
-                    background: 'var(--color-background)',
-                    border: '1px solid var(--color-border)',
-                    borderRadius: '8px',
-                    padding: '16px',
-                    fontSize: '13px',
-                    lineHeight: 1.6,
-                    color: 'var(--color-text-primary)',
-                    maxHeight: '400px',
-                    overflowY: 'auto',
-                    whiteSpace: 'pre-wrap',
-                    fontFamily: 'monospace',
-                  }}
-                >
-                  "{selectedCitation.text}"
-                </div>
-              </div>
-
-              <div
-                style={{
-                  paddingTop: '16px',
-                  borderTop: '1px solid var(--color-border)',
-                  display: 'flex',
-                  justifyContent: 'flex-end',
-                }}
-              >
-                <button onClick={() => setSelectedCitation(null)} className="btn-primary">
-                  Close Drawer
-                </button>
-              </div>
-            </div>
-          </div>
+          <SourceDialog citation={selectedCitation} onClose={() => setSelectedCitation(null)} />
         )}
       </main>
     </div>
