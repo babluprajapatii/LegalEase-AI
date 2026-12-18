@@ -108,15 +108,17 @@
   outline-offset: 2px;
 }
 
-/* Apply Verdant canvas and type defaults strictly on landing page */
-body:has(.ve-landing) {
+/* Apply Verdant canvas and type defaults strictly on Verdant Editorial pages */
+body:has(.ve-landing),
+body:has(.ve-auth-page) {
   background-color: var(--ve-color-background);
   color: var(--ve-color-on-background);
   font-family: var(--ve-font-sans);
   overflow-x: clip;
 }
 
-.ve-landing {
+.ve-landing,
+.ve-auth-page {
   min-height: 100dvh;
   display: flex;
   flex-direction: column;
@@ -126,16 +128,16 @@ body:has(.ve-landing) {
   overflow-x: clip;
 }
 
-.ve-landing a:hover {
+:is(.ve-landing, .ve-auth-page) a:hover {
   text-decoration: none;
 }
 
-.ve-landing :is(a, button, [tabindex='0']):focus-visible {
+:is(.ve-landing, .ve-auth-page) :is(a, button, [tabindex='0']):focus-visible {
   outline: 2px solid var(--ve-color-focus-ring);
   outline-offset: 2px;
 }
 
-.ve-landing ::selection {
+:is(.ve-landing, .ve-auth-page) ::selection {
   background-color: var(--ve-color-ai-surface);
   color: var(--ve-color-primary);
 }
@@ -274,7 +276,7 @@ body:has(.ve-landing) {
 }
 
 /* Type Roles — scoped higher than legacy global.css h1/h2/h3 rules */
-.ve-landing .ve-display-hero {
+:is(.ve-landing, .ve-auth-page) .ve-display-hero {
   font-family: var(--ve-font-display);
   font-size: 64px;
   line-height: 70px;
@@ -284,7 +286,7 @@ body:has(.ve-landing) {
   text-wrap: balance;
 }
 
-.ve-landing .ve-headline-lg {
+:is(.ve-landing, .ve-auth-page) .ve-headline-lg {
   font-family: var(--ve-font-sans);
   font-size: 32px;
   line-height: 40px;
@@ -294,7 +296,7 @@ body:has(.ve-landing) {
   text-wrap: balance;
 }
 
-.ve-landing .ve-headline-sm {
+:is(.ve-landing, .ve-auth-page) .ve-headline-sm {
   font-family: var(--ve-font-sans);
   font-size: 22px;
   line-height: 30px;
@@ -303,7 +305,7 @@ body:has(.ve-landing) {
   color: var(--ve-color-on-surface);
 }
 
-.ve-landing .ve-body-lg {
+:is(.ve-landing, .ve-auth-page) .ve-body-lg {
   font-family: var(--ve-font-sans);
   font-size: 16px;
   line-height: 26px;
@@ -311,7 +313,7 @@ body:has(.ve-landing) {
   font-weight: 400;
 }
 
-.ve-landing .ve-label-lg {
+:is(.ve-landing, .ve-auth-page) .ve-label-lg {
   font-family: var(--ve-font-sans);
   font-size: 14px;
   line-height: 20px;
@@ -319,7 +321,7 @@ body:has(.ve-landing) {
   font-weight: 500;
 }
 
-.ve-landing .ve-excerpt-md {
+:is(.ve-landing, .ve-auth-page) .ve-excerpt-md {
   font-family: var(--ve-font-excerpt);
   font-size: 17px;
   line-height: 29px;
@@ -327,7 +329,7 @@ body:has(.ve-landing) {
   font-weight: 400;
 }
 
-.ve-landing .ve-mono-sm {
+:is(.ve-landing, .ve-auth-page) .ve-mono-sm {
   font-family: var(--ve-font-mono);
   font-size: 12px;
   line-height: 18px;
@@ -1137,7 +1139,8 @@ body:has(.ve-landing) {
     line-height: 45px;
     letter-spacing: -0.25px;
   }
-  .ve-landing .ve-headline-lg {
+  .ve-landing .ve-headline-lg,
+  .ve-auth-page .ve-headline-lg {
     font-size: 26px;
     line-height: 34px;
     letter-spacing: -0.2px;
@@ -1337,11 +1340,275 @@ body:has(.ve-landing) {
   }
 }
 
+/* ==========================================================================
+   Verdant Editorial Sign-In & Auth Route (/login)
+   Matches Stitch sign_in_{desktop_1440px,laptop_1280px,tablet_768px,mobile_390px}
+   and auth_card_button_state_variants
+   ========================================================================== */
+
+@keyframes ve-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.ve-auth-header {
+  width: 100%;
+  background-color: var(--ve-color-background);
+}
+
+.ve-auth-header-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ve-space-base);
+  padding-block: var(--ve-space-lg);
+}
+
+.ve-auth-back-link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ve-space-sm);
+  min-height: 44px;
+  padding-inline: var(--ve-space-sm);
+  border-radius: var(--ve-radius-control);
+  font-family: var(--ve-font-sans);
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 500;
+  color: var(--ve-color-on-surface);
+  white-space: nowrap;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: color var(--ve-duration-state) var(--ve-ease-out);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .ve-auth-back-link:hover {
+    color: var(--ve-color-primary);
+  }
+}
+
+.ve-auth-brand-static {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ve-space-sm);
+  color: var(--ve-color-primary);
+  flex-shrink: 0;
+}
+
+.ve-auth-main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: var(--ve-space-xl) var(--ve-space-2xl);
+}
+
+.ve-auth-card {
+  width: 100%;
+  max-width: 440px;
+  background-color: var(--ve-color-surface);
+  border: 1px solid var(--ve-color-border-decorative);
+  border-radius: var(--ve-radius-panel-lg);
+  padding: var(--ve-space-xl);
+  box-shadow: 0 8px 24px rgba(32, 38, 34, 0.06);
+  display: flex;
+  flex-direction: column;
+  gap: var(--ve-space-lg);
+  animation: ve-panel-fade-in 220ms var(--ve-ease-panel);
+}
+
+.ve-auth-card-header {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ve-space-sm);
+}
+
+.ve-auth-eyebrow-row {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ve-space-sm);
+}
+
+.ve-auth-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--ve-radius-full);
+  background-color: var(--ve-color-accent-bronze);
+  flex-shrink: 0;
+}
+
+.ve-auth-eyebrow {
+  text-transform: uppercase;
+  letter-spacing: 0.8px;
+  color: var(--ve-color-on-surface-muted);
+}
+
+.ve-auth-subtitle {
+  color: var(--ve-color-on-surface-muted);
+  text-wrap: pretty;
+}
+
+.ve-auth-error {
+  background-color: var(--ve-color-risk-high-surface);
+  border: 1px solid rgba(180, 35, 24, 0.22);
+  border-radius: var(--ve-radius-control);
+  padding: var(--ve-space-base);
+  display: flex;
+  flex-direction: column;
+  gap: var(--ve-space-xs);
+}
+
+.ve-auth-error-title {
+  display: flex;
+  align-items: center;
+  gap: var(--ve-space-sm);
+  color: var(--ve-color-risk-high);
+  font-weight: 600;
+}
+
+.ve-auth-error-body {
+  color: var(--ve-color-on-surface);
+  overflow-wrap: break-word;
+}
+
+.ve-auth-resolving {
+  background-color: var(--ve-color-ai-surface);
+  border: 1px solid var(--ve-color-border-decorative);
+  border-radius: var(--ve-radius-panel);
+  padding: var(--ve-space-base);
+  display: flex;
+  align-items: center;
+  gap: var(--ve-space-md);
+}
+
+.ve-auth-resolving-icon {
+  color: var(--ve-color-on-ai-surface);
+  flex-shrink: 0;
+}
+
+.ve-auth-spinner {
+  animation: ve-spin 900ms linear infinite;
+}
+
+.ve-auth-btn {
+  width: 100%;
+  min-height: 48px;
+  padding: var(--ve-space-md) var(--ve-space-lg);
+  border-radius: var(--ve-radius-control);
+  font-family: var(--ve-font-sans);
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--ve-space-md);
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    background-color var(--ve-duration-state) var(--ve-ease-out),
+    color var(--ve-duration-state) var(--ve-ease-out),
+    border-color var(--ve-duration-state) var(--ve-ease-out),
+    transform 140ms var(--ve-ease-out);
+}
+
+.ve-auth-btn:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.ve-auth-btn--default {
+  background-color: var(--ve-color-surface);
+  color: var(--ve-color-on-surface);
+  border: 1px solid var(--ve-color-border-control);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .ve-auth-btn--default:hover:not(:disabled) {
+    background-color: rgba(232, 240, 230, 0.5);
+  }
+}
+
+.ve-auth-btn--loading {
+  background-color: var(--ve-color-background);
+  color: var(--ve-color-on-surface-muted);
+  border: 1px solid var(--ve-color-border-decorative);
+  cursor: not-allowed;
+}
+
+.ve-auth-btn--retry {
+  background-color: var(--ve-color-primary);
+  color: var(--ve-color-on-primary);
+  border: 1px solid var(--ve-color-primary);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .ve-auth-btn--retry:hover:not(:disabled) {
+    background-color: var(--ve-color-primary-hover);
+    border-color: var(--ve-color-primary-hover);
+  }
+}
+
+.ve-auth-helper {
+  color: var(--ve-color-on-surface-muted);
+  text-align: center;
+}
+
+.ve-auth-back-short {
+  display: none;
+}
+
+@media (max-width: 767px) {
+  .ve-auth-header-inner {
+    padding-block: var(--ve-space-base);
+  }
+  .ve-auth-main {
+    padding: var(--ve-space-lg);
+  }
+  .ve-auth-card {
+    padding: var(--ve-space-lg);
+  }
+}
+
+@media (max-width: 539px) {
+  .ve-auth-main {
+    padding: var(--ve-space-lg) var(--ve-space-base);
+  }
+  .ve-auth-back-link {
+    padding-left: 0;
+  }
+}
+
+@media (max-width: 359px) {
+  .ve-auth-main {
+    padding: var(--ve-space-base) var(--ve-space-md);
+  }
+  .ve-auth-card {
+    padding: 20px var(--ve-space-base);
+  }
+  .ve-auth-page .ve-headline-lg {
+    font-size: 24px;
+    line-height: 30px;
+  }
+  .ve-auth-back-full {
+    display: none;
+  }
+  .ve-auth-back-short {
+    display: inline;
+  }
+}
+
 /* Reduced-Motion Compliance */
 @media (prefers-reduced-motion: reduce) {
   .ve-landing *,
   .ve-landing *::before,
-  .ve-landing *::after {
+  .ve-landing *::after,
+  .ve-auth-page *,
+  .ve-auth-page *::before,
+  .ve-auth-page *::after {
     transition-duration: 0.01ms !important;
     animation-duration: 0.01ms !important;
   }
@@ -1352,8 +1619,11 @@ body:has(.ve-landing) {
   .ve-hero-float-layer {
     transform: none !important;
   }
-  .ve-scan-beam.is-sweeping {
+  .ve-scan-beam.is-sweeping,
+  .ve-auth-spinner {
     animation: none !important;
+  }
+  .ve-scan-beam.is-sweeping {
     opacity: 0 !important;
   }
 }

@@ -5,15 +5,16 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 
 /**
- * Preserves legacy `.app-layout` + `.site-footer` on all existing application routes
- * while letting the `/` public landing page own its Verdant Editorial `<main>` and `<footer>`
+ * Preserves legacy `.app-layout` + `.site-footer` on un-migrated application routes
+ * while letting Verdant Editorial routes (`/` and `/login`) own their `<main>` and `<footer>`
  * without duplicate landmarks or nested footers.
  */
 export default function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const isLanding = pathname === '/';
+  const usesVerdantShell = isLanding || pathname === '/login';
 
-  if (isLanding) {
+  if (usesVerdantShell) {
     return (
       <>
         {children}

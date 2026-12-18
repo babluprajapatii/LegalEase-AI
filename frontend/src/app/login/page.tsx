@@ -1,14 +1,37 @@
 'use client';
 
-import { useState, useEffect } from 'react';
-import { useRouter } from 'next/navigation';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useAuth } from '../../lib/auth-context';
-import { IconDocument, IconGoogle, IconWarning } from '../../components/ui/Icons';
+import {
+  IconArrowBack,
+  IconGoogleBrand,
+  IconSpinner,
+  VerdantBrandMark,
+} from '../../components/verdant/VerdantIcons';
+
+function formatAuthError(err: unknown): string {
+  if (!(err instanceof Error) || !err.message) {
+    return 'Google sign-in was cancelled or interrupted. Please try again.';
+  }
+  const msg = err.message;
+  if (msg.includes('popup-closed-by-user') || msg.includes('cancelled-popup-request')) {
+    return 'Google sign-in was cancelled before finishing. Please try again when ready.';
+  }
+  if (msg.includes('popup-blocked')) {
+    return 'Your browser blocked the Google sign-in window. Please allow popups for this site and retry.';
+  }
+  if (msg.includes('network-request-failed')) {
+    return 'Network interruption while reaching Google authentication. Check your connection and retry.';
+  }
+  return msg;
+}
 
 /**
- * Login page, matches Figma 02-login.png / Auth() in Figma export.
- * Centered card with Google OAuth sign-in, handling real Firebase Auth state.
+ * Verdant Editorial Sign-In page (/login).
+ * Preserves existing Firebase Google Auth, redirect behavior for signed-in users,
+ * and backend user upsert integration via useAuth().
  */
 export default function LoginPage() {
   const { user, loading, signIn } = useAuth();
@@ -28,158 +51,143 @@ export default function LoginPage() {
     try {
       await signIn();
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Sign-in failed. Please try again.';
-      setError(message);
+      setError(formatAuthError(err));
     } finally {
       setSigningIn(false);
     }
   };
 
-  if (loading) {
-    return (
-      <div className="loading-page" role="status" aria-label="Loading">
-        <div className="loading-content">
-          <div className="spinner" style={{ width: 32, height: 32 }} />
-          <p className="t-body-sm" style={{ color: 'var(--color-text-secondary)', marginTop: 12 }}>
-            Loading...
-          </p>
-        </div>
-      </div>
-    );
-  }
+  const isResolvingSession = loading || Boolean(user);
+  const hasError = !isResolvingSession && !signingIn && Boolean(error);
 
-  if (user) {
-    return null;
-  }
+  const buttonClass = signingIn
+    ? 've-auth-btn ve-auth-btn--loading'
+    : hasError
+      ? 've-auth-btn ve-auth-btn--retry'
+      : 've-auth-btn ve-auth-btn--default';
 
   return (
-    <div
-      className="animate-page"
-      style={{
-        minHeight: '100dvh',
-        display: 'flex',
-        flexDirection: 'column',
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: 24,
-        gap: 24,
-        position: 'relative',
-        background: 'var(--color-background)',
-      }}
-    >
-      <Link
-        href="/"
-        className="t-body-sm"
-        style={{
-          position: 'absolute',
-          top: 20,
-          left: 20,
-          color: 'var(--color-text-secondary)',
-          textDecoration: 'none',
-        }}
-      >
-        ← Back
-      </Link>
-
-      {/* Brand */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-        <span
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            width: 34,
-            height: 34,
-            borderRadius: 'var(--radius-md)',
-            background: 'var(--color-primary)',
-            color: '#fff',
-          }}
-        >
-          <IconDocument size={20} />
-        </span>
-        <span style={{ fontWeight: 700, fontSize: 18, letterSpacing: '-0.01em' }}>
-          LegalEase-AI
-        </span>
-      </div>
-
-      {/* Auth Card */}
-      <div
-        style={{
-          maxWidth: 400,
-          width: '100%',
-          textAlign: 'center',
-          padding: 32,
-          background: 'var(--color-surface)',
-          border: '1px solid var(--color-border)',
-          borderRadius: 'var(--radius-lg)',
-          boxShadow: 'var(--shadow-card)',
-        }}
-      >
-        <h1 className="t-h2" style={{ marginBottom: 8 }}>
-          Welcome to LegalEase-AI
-        </h1>
-        <p className="t-body-sm" style={{ color: 'var(--color-text-secondary)', marginBottom: 24 }}>
-          Sign in to upload and understand your legal documents.
-        </p>
-
-        {error && (
-          <div
-            role="alert"
-            style={{
-              display: 'flex',
-              gap: 8,
-              alignItems: 'center',
-              justifyContent: 'center',
-              background: 'var(--color-error-bg)',
-              color: 'var(--color-error)',
-              padding: '10px 12px',
-              borderRadius: 'var(--radius-md)',
-              marginBottom: 16,
-            }}
+    <div className="ve-auth-page">
+      {/* Minimal Top Bar */}
+      <header className="ve-auth-header">
+        <div className="ve-container ve-auth-header-inner">
+          <Link
+            href="/"
+            className="ve-auth-back-link"
+            aria-label="Back to LegalEase AI home"
           >
-            <IconWarning size={16} />
-            <span className="t-body-sm">{error}</span>
+            <IconArrowBack size={18} />
+            <span className="ve-auth-back-full">Back to LegalEase AI</span>
+            <span className="ve-auth-back-short">Back</span>
+          </Link>
+
+          <div className="ve-auth-brand-static">
+            <VerdantBrandMark size={24} />
+            <span className="ve-brand-name">LegalEase AI</span>
           </div>
-        )}
-
-        <button
-          id="google-signin-btn"
-          className="le-btn le-btn-primary"
-          onClick={handleSignIn}
-          disabled={signingIn}
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: 8,
-            width: '100%',
-            height: 44,
-            borderRadius: 'var(--radius-md)',
-            fontSize: 15,
-            fontWeight: 600,
-            background: 'var(--color-primary)',
-            color: '#fff',
-            border: 'none',
-            cursor: signingIn ? 'not-allowed' : 'pointer',
-          }}
-        >
-          {signingIn ? (
-            <span className="spinner" style={{ width: 16, height: 16, borderTopColor: '#fff' }} />
-          ) : (
-            <IconGoogle size={18} />
-          )}
-          {signingIn ? 'Connecting…' : 'Continue with Google'}
-        </button>
-
-        <p className="t-caption" style={{ color: 'var(--color-text-muted)', marginTop: 16 }}>
-          Your documents are private and stored securely.
-        </p>
-        <div style={{ marginTop: 20, textAlign: 'left' }}>
-          <p className="t-body-sm" style={{ color: 'var(--color-text-secondary)' }}>
-            This tool helps you understand documents. It does not provide legal advice.
-          </p>
         </div>
-      </div>
+      </header>
+
+      {/* Centered Auth Card (Max 440px) */}
+      <main id="main-content" className="ve-auth-main">
+        <section aria-labelledby="auth-heading" className="ve-auth-card">
+          <div className="ve-auth-card-header">
+            <div className="ve-auth-eyebrow-row">
+              <span className="ve-auth-dot" aria-hidden="true" />
+              <span className="ve-mono-sm ve-auth-eyebrow">Sign In</span>
+            </div>
+
+            <h1 id="auth-heading" className="ve-headline-lg" style={{ margin: 0 }}>
+              Welcome to LegalEase AI
+            </h1>
+
+            <p className="ve-body-lg ve-auth-subtitle" style={{ margin: 0 }}>
+              Sign in with your Google account to upload documents and save educational comprehension reports. LegalEase AI is not an attorney and does not provide legal advice.
+            </p>
+          </div>
+
+          {hasError && (
+            <div className="ve-auth-error" role="alert">
+              <div className="ve-label-lg ve-auth-error-title">
+                <span className="ve-mono-sm" aria-hidden="true">
+                  ▲
+                </span>
+                <span>Sign-in could not be completed</span>
+              </div>
+              <p className="ve-body-lg ve-auth-error-body" style={{ margin: 0 }}>
+                {error}
+              </p>
+            </div>
+          )}
+
+          {isResolvingSession ? (
+            <div className="ve-auth-resolving" role="status" aria-live="polite">
+              <IconSpinner size={20} className="ve-auth-resolving-icon ve-auth-spinner" />
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', minWidth: 0 }}>
+                <span
+                  className="ve-label-lg"
+                  style={{ color: 'var(--ve-color-on-ai-surface)', fontWeight: 600 }}
+                >
+                  {user ? 'Redirecting to dashboard…' : 'Checking session…'}
+                </span>
+                <span
+                  className="ve-mono-sm"
+                  style={{ color: 'var(--ve-color-on-surface-muted)' }}
+                >
+                  Signed-in users redirect to /dashboard
+                </span>
+              </div>
+            </div>
+          ) : (
+            <button
+              id="google-signin-btn"
+              type="button"
+              onClick={handleSignIn}
+              disabled={signingIn}
+              aria-busy={signingIn}
+              className={buttonClass}
+            >
+              {signingIn ? (
+                <IconSpinner size={18} className="ve-auth-spinner" />
+              ) : !hasError ? (
+                <IconGoogleBrand size={18} />
+              ) : null}
+              <span>
+                {signingIn
+                  ? 'Connecting to Google…'
+                  : hasError
+                    ? 'Retry with Google'
+                    : 'Continue with Google'}
+              </span>
+            </button>
+          )}
+
+          <p className="ve-mono-sm ve-auth-helper" style={{ margin: 0 }}>
+            Signed-in accounts redirect automatically to /dashboard.
+          </p>
+        </section>
+      </main>
+
+      {/* Minimal Policy Footer */}
+      <footer className="ve-footer">
+        <div className="ve-container ve-footer-inner">
+          <span
+            className="ve-mono-sm"
+            style={{ color: 'var(--ve-color-on-surface-muted)' }}
+          >
+            Educational legal comprehension &mdash; not legal advice
+          </span>
+
+          <nav className="ve-footer-links" aria-label="Legal links">
+            <Link href="/privacy" className="ve-footer-link">
+              Privacy Policy
+            </Link>
+            <Link href="/terms" className="ve-footer-link">
+              Terms &amp; Conditions
+            </Link>
+          </nav>
+        </div>
+      </footer>
     </div>
   );
 }
