@@ -2568,6 +2568,635 @@ body:has(.ve-workspace) {
   }
 }
 
+/* ==========================================================================
+   Verdant Editorial Document Upload (/upload)
+   Matches Stitch upload_document_{desktop_1440px,laptop_1280px,tablet_768px,mobile_390px}
+   and upload_dropzone_progress_state_variants
+   ========================================================================== */
+
+@keyframes ve-upload-scan {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, 36px, 0);
+  }
+}
+
+@keyframes ve-upload-indeterminate {
+  0% {
+    transform: translate3d(-65%, 0, 0) scaleX(0.45);
+  }
+  50% {
+    transform: translate3d(25%, 0, 0) scaleX(0.55);
+  }
+  100% {
+    transform: translate3d(110%, 0, 0) scaleX(0.45);
+  }
+}
+
+.ve-upload-shell {
+  width: 100%;
+  max-width: 760px;
+  margin-inline: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--ve-space-lg);
+}
+
+.ve-upload-back-link {
+  width: fit-content;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ve-space-xs);
+  color: var(--ve-color-on-surface-muted);
+  text-decoration: none;
+  border-radius: var(--ve-radius-control);
+  padding-right: var(--ve-space-sm);
+  transition: color var(--ve-duration-state) var(--ve-ease-out);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .ve-upload-back-link:hover {
+    color: var(--ve-color-on-surface);
+  }
+}
+
+.ve-upload-pill {
+  padding: 4px var(--ve-space-md);
+  border-radius: var(--ve-radius-full);
+  background-color: var(--ve-color-ai-surface);
+  color: var(--ve-color-on-ai-surface);
+  border: 1px solid var(--ve-color-border-decorative);
+  white-space: nowrap;
+}
+
+.ve-upload-card {
+  background-color: var(--ve-color-surface);
+  border: 1px solid var(--ve-color-border-decorative);
+  border-radius: var(--ve-radius-panel-lg);
+  padding: var(--ve-space-xl);
+  box-shadow: 0 12px 32px -12px rgba(32, 38, 34, 0.08);
+  display: flex;
+  flex-direction: column;
+  gap: var(--ve-space-lg);
+}
+
+.ve-upload-steps-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ve-space-sm);
+  flex-wrap: wrap;
+  padding-bottom: var(--ve-space-base);
+  border-bottom: 1px solid var(--ve-color-border-decorative);
+}
+
+.ve-upload-steps-list {
+  display: flex;
+  align-items: center;
+  gap: var(--ve-space-sm);
+  flex-wrap: wrap;
+}
+
+.ve-upload-step {
+  padding: 4px 10px;
+  border-radius: var(--ve-radius-control);
+  border: 1px solid transparent;
+  color: var(--ve-color-on-surface-muted);
+  white-space: nowrap;
+}
+
+.ve-upload-step.is-active {
+  background-color: var(--ve-color-ai-surface);
+  color: var(--ve-color-on-ai-surface);
+  border-color: var(--ve-color-border-decorative);
+}
+
+.ve-upload-step.is-done {
+  background-color: var(--ve-color-risk-low-surface);
+  color: var(--ve-color-risk-low);
+  border-color: rgba(46, 125, 74, 0.25);
+}
+
+.ve-upload-step-arrow,
+.ve-upload-steps-limit {
+  color: var(--ve-color-on-surface-muted);
+}
+
+/* Dropzone */
+.ve-upload-dropzone {
+  border: 2px dashed var(--ve-color-border-control);
+  border-radius: var(--ve-radius-panel-lg);
+  padding: var(--ve-space-xl) var(--ve-space-lg);
+  background-color: var(--ve-color-background);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: var(--ve-space-base);
+  cursor: pointer;
+  transition:
+    background-color 140ms var(--ve-ease-out),
+    border-color 140ms var(--ve-ease-out);
+}
+
+.ve-upload-dropzone[data-drag='true'] {
+  border-color: var(--ve-color-primary);
+  background-color: rgba(232, 240, 230, 0.65);
+}
+
+.ve-upload-mini-doc {
+  position: relative;
+  width: 64px;
+  height: 64px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ve-upload-mini-back {
+  position: absolute;
+  width: 44px;
+  height: 56px;
+  border-radius: var(--ve-radius-control);
+  background-color: var(--ve-color-surface);
+  border: 1px solid var(--ve-color-border-decorative);
+  transform: rotate(-3deg) translate3d(-4px, 4px, 0);
+  transition: transform 220ms var(--ve-ease-out);
+}
+
+.ve-upload-mini-front {
+  position: relative;
+  width: 48px;
+  height: 56px;
+  border-radius: var(--ve-radius-control);
+  background-color: var(--ve-color-surface);
+  border: 1px solid rgba(135, 140, 131, 0.6);
+  box-shadow: 0 6px 14px rgba(32, 38, 34, 0.08);
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.ve-upload-mini-dots {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.ve-upload-mini-dot-bronze {
+  width: 8px;
+  height: 4px;
+  border-radius: var(--ve-radius-full);
+  background-color: var(--ve-color-accent-bronze);
+}
+
+.ve-upload-mini-dot-sage {
+  width: 12px;
+  height: 4px;
+  border-radius: var(--ve-radius-full);
+  background-color: var(--ve-color-accent-sage);
+}
+
+.ve-upload-mini-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ve-upload-mini-line {
+  width: 100%;
+  height: 4px;
+  border-radius: var(--ve-radius-sm);
+  background-color: var(--ve-color-background);
+  border: 1px solid var(--ve-color-border-decorative);
+}
+
+.ve-upload-mini-line.is-short {
+  width: 75%;
+}
+
+.ve-upload-mini-icon {
+  color: var(--ve-color-primary);
+  align-self: flex-end;
+}
+
+.ve-upload-dropzone[data-drag='true'] .ve-upload-mini-back {
+  transform: rotate(-6deg) translate3d(-5px, 2px, 0);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .ve-upload-dropzone:hover .ve-upload-mini-back {
+    transform: rotate(-6deg) translate3d(-5px, 2px, 0);
+  }
+}
+
+.ve-upload-drop-copy {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ve-space-xs);
+}
+
+.ve-upload-drop-copy p {
+  margin: 0;
+}
+
+.ve-upload-drop-sub {
+  color: var(--ve-color-on-surface-muted);
+}
+
+.ve-upload-formats {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--ve-space-xs);
+}
+
+.ve-upload-format-chip {
+  padding: 4px var(--ve-space-md);
+  border-radius: var(--ve-radius-full);
+  background-color: var(--ve-color-surface);
+  border: 1px solid var(--ve-color-border-decorative);
+  color: var(--ve-color-on-surface);
+}
+
+.ve-upload-format-chip.is-limit {
+  background-color: var(--ve-color-ai-surface);
+  color: var(--ve-color-on-ai-surface);
+}
+
+.ve-upload-drop-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--ve-space-sm);
+  padding-top: var(--ve-space-xs);
+  width: 100%;
+}
+
+/* Selected File Preview Chip */
+.ve-upload-file-chip {
+  background-color: var(--ve-color-background);
+  border: 1px solid var(--ve-color-border-control);
+  border-radius: var(--ve-radius-panel);
+  padding: var(--ve-space-base);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ve-space-base);
+  flex-wrap: wrap;
+}
+
+.ve-upload-file-info {
+  display: flex;
+  align-items: center;
+  gap: var(--ve-space-md);
+  min-width: 0;
+  flex: 1 1 220px;
+}
+
+.ve-upload-ext-badge {
+  width: 44px;
+  height: 44px;
+  flex: 0 0 44px;
+  border-radius: var(--ve-radius-control);
+  background-color: var(--ve-color-ai-surface);
+  color: var(--ve-color-on-ai-surface);
+  border: 1px solid var(--ve-color-border-decorative);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 600;
+}
+
+.ve-upload-file-meta-col {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 2px;
+}
+
+.ve-upload-filename {
+  color: var(--ve-color-on-surface);
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ve-upload-filemeta {
+  color: var(--ve-color-on-surface-muted);
+}
+
+.ve-upload-chip-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--ve-space-xs);
+  flex-shrink: 0;
+}
+
+.ve-upload-remove-btn {
+  min-height: 44px;
+  padding: 8px var(--ve-space-md);
+  border-radius: var(--ve-radius-control);
+  border: 1px solid var(--ve-color-border-control);
+  background-color: var(--ve-color-surface);
+  color: var(--ve-color-risk-high);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+  transition:
+    background-color var(--ve-duration-state) var(--ve-ease-out),
+    transform var(--ve-duration-state) var(--ve-ease-out);
+}
+
+.ve-upload-remove-btn:active {
+  transform: scale(0.97);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .ve-upload-remove-btn:hover {
+    background-color: var(--ve-color-risk-high-surface);
+  }
+}
+
+/* Progress Card (Compositor Transform ScaleX) */
+.ve-upload-progress-card {
+  background-color: var(--ve-color-background);
+  border: 1px solid var(--ve-color-border-decorative);
+  border-radius: var(--ve-radius-panel);
+  padding: var(--ve-space-base);
+  display: flex;
+  flex-direction: column;
+  gap: var(--ve-space-sm);
+}
+
+.ve-upload-progress-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ve-space-sm);
+  flex-wrap: wrap;
+  color: var(--ve-color-on-surface);
+}
+
+.ve-upload-pct {
+  font-variant-numeric: tabular-nums;
+}
+
+.ve-upload-bar-track {
+  width: 100%;
+  height: 8px;
+  background-color: var(--ve-color-border-decorative);
+  border-radius: var(--ve-radius-full);
+  overflow: hidden;
+}
+
+.ve-upload-bar-fill {
+  width: 100%;
+  height: 100%;
+  background-color: var(--ve-color-primary);
+  border-radius: var(--ve-radius-full);
+  transform-origin: left center;
+  transition: transform 160ms var(--ve-ease-out);
+}
+
+.ve-upload-bar-fill.is-indeterminate {
+  animation: ve-upload-indeterminate 1.4s var(--ve-ease-in-out, ease-in-out) infinite;
+}
+
+.ve-upload-progress-note {
+  color: var(--ve-color-on-surface-muted);
+}
+
+/* Validating & Extracting Scan Card */
+.ve-upload-extract-card {
+  background-color: var(--ve-color-ai-surface);
+  border: 1px solid rgba(135, 140, 131, 0.45);
+  border-radius: var(--ve-radius-panel);
+  padding: var(--ve-space-lg);
+  display: flex;
+  align-items: center;
+  gap: var(--ve-space-lg);
+}
+
+.ve-upload-scan-doc {
+  position: relative;
+  width: 48px;
+  height: 56px;
+  flex: 0 0 48px;
+  border-radius: var(--ve-radius-control);
+  background-color: var(--ve-color-surface);
+  border: 1px solid var(--ve-color-border-decorative);
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  overflow: hidden;
+}
+
+.ve-upload-scan-beam {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 4px;
+  height: 4px;
+  background-color: var(--ve-color-primary);
+  opacity: 0.85;
+  animation: ve-upload-scan 2.2s var(--ve-ease-sweep) infinite;
+}
+
+.ve-upload-extract-copy {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ve-space-xs);
+  min-width: 0;
+}
+
+.ve-upload-extract-title {
+  display: flex;
+  align-items: center;
+  gap: var(--ve-space-xs);
+  color: var(--ve-color-on-ai-surface);
+  font-weight: 600;
+}
+
+.ve-upload-extract-copy p {
+  margin: 0;
+  color: var(--ve-color-on-surface);
+}
+
+.ve-upload-extract-note {
+  color: var(--ve-color-on-surface-muted);
+}
+
+/* Status Cards (Invalid / Failed / Complete) */
+.ve-upload-status-card {
+  border-radius: var(--ve-radius-panel);
+  padding: var(--ve-space-base);
+  display: flex;
+  flex-direction: column;
+  gap: var(--ve-space-sm);
+}
+
+.ve-upload-status-card p {
+  margin: 0;
+  color: var(--ve-color-on-surface);
+}
+
+.ve-upload-status-card.is-error {
+  background-color: var(--ve-color-risk-high-surface);
+  border: 1px solid rgba(180, 35, 24, 0.28);
+}
+
+.ve-upload-status-card.is-complete {
+  background-color: var(--ve-color-risk-low-surface);
+  border: 1px solid rgba(46, 125, 74, 0.28);
+  padding: var(--ve-space-lg);
+}
+
+.ve-upload-status-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ve-space-sm);
+  flex-wrap: wrap;
+}
+
+.ve-upload-status-title-err {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ve-space-xs);
+  color: var(--ve-color-risk-high);
+  font-weight: 600;
+}
+
+.ve-upload-status-title-ok {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ve-space-xs);
+  color: var(--ve-color-risk-low);
+  font-weight: 600;
+}
+
+.ve-upload-complete-badge {
+  background-color: var(--ve-color-surface);
+  color: var(--ve-color-on-surface-muted);
+  border: 1px solid var(--ve-color-border-decorative);
+  border-radius: var(--ve-radius-full);
+  padding: 4px var(--ve-space-sm);
+}
+
+.ve-upload-status-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--ve-space-sm);
+  flex-wrap: wrap;
+  padding-top: var(--ve-space-xs);
+}
+
+/* Primary Submit Button */
+.ve-upload-submit-btn {
+  width: 100%;
+  min-height: 48px;
+  padding: 12px var(--ve-space-lg);
+  border-radius: var(--ve-radius-control);
+  border: 1px solid var(--ve-color-primary);
+  background-color: var(--ve-color-primary);
+  color: var(--ve-color-on-primary);
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--ve-space-sm);
+  cursor: pointer;
+  transition:
+    background-color var(--ve-duration-state) var(--ve-ease-out),
+    transform var(--ve-duration-state) var(--ve-ease-out);
+}
+
+.ve-upload-submit-btn:active:not(:disabled) {
+  transform: scale(0.985);
+}
+
+.ve-upload-submit-btn:disabled {
+  background-color: #e6e3da;
+  border-color: var(--ve-color-border-decorative);
+  color: #4f5953;
+  cursor: not-allowed;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .ve-upload-submit-btn:hover:not(:disabled) {
+    background-color: var(--ve-color-primary-hover);
+  }
+}
+
+/* Privacy Notice Bar */
+.ve-upload-privacy {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--ve-space-xs);
+  padding-top: var(--ve-space-base);
+  border-top: 1px solid var(--ve-color-border-decorative);
+}
+
+.ve-upload-privacy-icon {
+  color: var(--ve-color-on-ai-surface);
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.ve-upload-privacy p {
+  margin: 0;
+  color: var(--ve-color-on-surface-muted);
+}
+
+.ve-upload-privacy-link {
+  color: var(--ve-color-primary);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+@media (max-width: 767px) {
+  .ve-upload-card {
+    padding: var(--ve-space-lg);
+  }
+}
+
+@media (max-width: 539px) {
+  .ve-upload-card {
+    padding: var(--ve-space-base);
+  }
+  .ve-upload-dropzone {
+    padding: var(--ve-space-lg) var(--ve-space-base);
+  }
+  .ve-upload-extract-card {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--ve-space-base);
+    padding: var(--ve-space-base);
+  }
+  .ve-upload-chip-actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+  .ve-upload-drop-actions > button,
+  .ve-upload-status-actions > a,
+  .ve-upload-status-actions > button {
+    width: 100%;
+    justify-content: center;
+  }
+}
+
 /* Reduced-Motion Compliance */
 @media (prefers-reduced-motion: reduce) {
   .ve-landing *,
@@ -2586,14 +3215,21 @@ body:has(.ve-workspace) {
   .ve-hero-sheet-mid,
   .ve-hero-sheet-main,
   .ve-hero-stage:hover .ve-hero-sheet-main,
-  .ve-hero-float-layer {
+  .ve-hero-float-layer,
+  .ve-upload-dropzone:hover .ve-upload-mini-back,
+  .ve-upload-dropzone[data-drag='true'] .ve-upload-mini-back {
     transform: none !important;
   }
   .ve-scan-beam.is-sweeping,
   .ve-auth-spinner,
   .ve-skel-box,
-  .ve-drawer {
+  .ve-drawer,
+  .ve-upload-bar-fill.is-indeterminate {
     animation: none !important;
+  }
+  .ve-upload-scan-beam {
+    animation: none !important;
+    transform: translate3d(0, 18px, 0);
   }
   .ve-scan-beam.is-sweeping {
     opacity: 0 !important;

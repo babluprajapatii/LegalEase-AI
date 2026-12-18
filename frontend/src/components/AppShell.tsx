@@ -6,13 +6,17 @@ import { usePathname } from 'next/navigation';
 
 /**
  * Preserves legacy `.app-layout` + `.site-footer` on un-migrated application routes
- * while letting Verdant Editorial routes (`/`, `/login`, and `/dashboard`) own their `<main>`,
- * shell landmarks, and `<footer>` without duplicate navigation or nested footers.
+ * while letting Verdant Editorial routes (`/`, `/login`, `/dashboard`, and `/upload`) own their
+ * `<main>`, shell landmarks, and `<footer>` without duplicate navigation or nested footers.
  */
 export default function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const isLanding = pathname === '/';
-  const usesVerdantShell = isLanding || pathname === '/login' || pathname === '/dashboard';
+  const usesVerdantShell =
+    isLanding ||
+    pathname === '/login' ||
+    pathname === '/dashboard' ||
+    pathname === '/upload';
 
   if (usesVerdantShell) {
     return (
