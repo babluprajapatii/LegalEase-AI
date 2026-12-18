@@ -41,6 +41,9 @@ function isRouteActive(activePath: string, itemHref: string): boolean {
   if (itemHref === '/dashboard') {
     return activePath === '/dashboard';
   }
+  if (itemHref === '/documents' && activePath === '/history') {
+    return true;
+  }
   return activePath === itemHref || activePath.startsWith(`${itemHref}/`);
 }
 

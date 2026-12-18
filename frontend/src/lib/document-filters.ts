@@ -1,3 +1,12 @@
+export enum ProcessingStatus {
+  UPLOADING = 'uploading',
+  VALIDATING = 'validating',
+  EXTRACTING = 'extracting',
+  ANALYSIS = 'analysis',
+  COMPLETE = 'complete',
+  FAILED = 'failed',
+}
+
 export type FilterStatus = 'all' | 'analyzed' | 'processing' | 'uploading' | 'failed';
 
 export const DOCUMENT_FILTER_OPTIONS: ReadonlyArray<{ value: FilterStatus; label: string }> = [
@@ -9,7 +18,7 @@ export const DOCUMENT_FILTER_OPTIONS: ReadonlyArray<{ value: FilterStatus; label
 ];
 
 /**
- * Matches backend ProcessingStatus values ('uploading', 'validating', 'extracting',
+ * Matches backend ProcessingStatus enum values ('uploading', 'validating', 'extracting',
  * 'analysis', 'complete', 'failed') as well as legacy status labels cleanly.
  */
 export function matchesDocumentFilter(status: string, filter: FilterStatus): boolean {
@@ -18,18 +27,22 @@ export function matchesDocumentFilter(status: string, filter: FilterStatus): boo
     case 'all':
       return true;
     case 'analyzed':
-      return normalized === 'complete' || normalized === 'completed' || normalized === 'analyzed';
+      return (
+        normalized === ProcessingStatus.COMPLETE ||
+        normalized === 'completed' ||
+        normalized === 'analyzed'
+      );
     case 'processing':
       return (
-        normalized === 'validating' ||
-        normalized === 'extracting' ||
-        normalized === 'analysis' ||
+        normalized === ProcessingStatus.VALIDATING ||
+        normalized === ProcessingStatus.EXTRACTING ||
+        normalized === ProcessingStatus.ANALYSIS ||
         normalized === 'processing'
       );
     case 'uploading':
-      return normalized === 'uploading' || normalized === 'uploaded';
+      return normalized === ProcessingStatus.UPLOADING || normalized === 'uploaded';
     case 'failed':
-      return normalized === 'failed';
+      return normalized === ProcessingStatus.FAILED;
     default:
       return true;
   }
