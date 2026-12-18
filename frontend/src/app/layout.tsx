@@ -1,6 +1,7 @@
 import '../styles/global.css';
-import Link from 'next/link';
+import '../styles/verdant-editorial.css';
 import { AuthProvider } from '../lib/auth-context';
+import AppShell from '../components/AppShell';
 
 export const metadata = {
   title: 'LegalEase-AI — AI-Powered Legal Document Assistant',
@@ -14,24 +15,18 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <head>
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
+        <link
+          href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@500&family=Playfair+Display:wght@700&family=Source+Serif+4:ital,wght@0,400;1,400&display=swap"
+          rel="stylesheet"
+        />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
       </head>
       <body>
-        <a
-          href="#main-content"
-          className="sr-only focus:not-sr-only focus:absolute focus:top-4 focus:left-4 focus:z-50 focus:px-4 focus:py-2 focus:bg-indigo-600 focus:text-white focus:rounded-md focus:shadow-lg"
-        >
+        <a href="#main-content" className="ve-skip-link">
           Skip to main content
         </a>
         <AuthProvider>
-          <div className="app-layout" id="main-content" role="main">
-            {children}
-          </div>
-          <footer className="site-footer">
-            <Link href="/">&copy; {new Date().getFullYear()} LegalEase-AI</Link>
-            <nav aria-label="Footer"><Link href="/privacy">Privacy policy</Link><Link href="/terms">Terms and conditions</Link></nav>
-          </footer>
-          <div id="sr-announcements" className="sr-only" aria-live="polite" aria-atomic="true" />
+          <AppShell>{children}</AppShell>
         </AuthProvider>
       </body>
     </html>
