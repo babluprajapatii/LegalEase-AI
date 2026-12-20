@@ -1,3 +1,71 @@
-import Link from "next/link";
-export const metadata = { title: "Privacy policy | LegalEase-AI", description: "Google sign-in identifies your account." };
-export default function Page() { return <article className="policy-page"><Link href="/">LegalEase-AI home</Link><h1>Privacy policy</h1><p>Google sign-in identifies your account. Uploaded documents, extracted text and questions are processed to generate reports. You can delete uploaded documents from your library. Checklist progress is stored in this browser.</p></article>; }
+import React from 'react';
+import LegalDocumentView, { type LegalSection } from '../../components/verdant/LegalDocumentView';
+
+export const metadata = {
+  title: 'Privacy policy | LegalEase-AI',
+  description: 'Google sign-in identifies your account.',
+};
+
+const EXISTING_PRIVACY_TEXT =
+  'Google sign-in identifies your account. Uploaded documents, extracted text and questions are processed to generate reports. You can delete uploaded documents from your library. Checklist progress is stored in this browser.';
+
+const PRIVACY_SECTIONS: LegalSection[] = [
+  {
+    id: 'account-authentication',
+    heading: '1. Account & Authentication',
+    paragraphs: [
+      'LegalEase AI uses Google Sign-In through Firebase Authentication to identify your account and restrict access to your workspace routes and documents.',
+    ],
+  },
+  {
+    id: 'documents-and-processing',
+    heading: '2. Uploaded Documents, Storage & Processing',
+    paragraphs: [
+      'When you upload a supported document (PDF, DOCX, or TXT up to 10 MB), the file is stored in Google Cloud Storage under your user-scoped path, while document metadata, extracted text, analysis results, comparisons, and Q&A history are stored in Cloud Firestore.',
+      'Your uploaded text and submitted questions are processed to generate plain-language summaries, clause explanations, comparisons, and document-grounded Q&A responses.',
+    ],
+    bullets: [
+      'Document access and deletion endpoints verify Firebase authentication and user ownership.',
+      'When Google Cloud Vertex AI is unavailable or unconfigured, the application labels deterministic rule-based fallback output instead of live AI output.',
+    ],
+  },
+  {
+    id: 'deletion-and-limitations',
+    heading: '3. Document Deletion & Account Deletion Limitations',
+    paragraphs: [
+      'You can delete individual uploaded documents and their associated analysis/Q&A records from your Document Library (/documents).',
+      'Self-service full-account deletion is currently unavailable in Settings (/settings). Signing out ends your browser session without deleting stored documents.',
+    ],
+  },
+  {
+    id: 'browser-storage',
+    heading: '4. Browser Storage (localStorage)',
+    paragraphs: [
+      'Interactive Next Steps checklist progress is stored locally in your browser using localStorage, scoped by your authenticated user ID and document ID.',
+    ],
+  },
+  {
+    id: 'third-party-services',
+    heading: '5. Infrastructure Services & Contact',
+    paragraphs: [
+      'LegalEase AI relies on Firebase Authentication, Cloud Firestore, Google Cloud Storage, and Google Cloud Vertex AI for authentication, storage, and document analysis.',
+      'No dedicated privacy contact email address is currently published in the application configuration.',
+    ],
+  },
+];
+
+export default function PrivacyPage() {
+  return (
+    <LegalDocumentView
+      title="Privacy policy"
+      subtitle="How LegalEase AI handles Google sign-in, uploaded documents, browser storage, and deletion controls."
+      verbatimLabel="EXISTING PRIVACY STATEMENT"
+      verbatimText={EXISTING_PRIVACY_TEXT}
+      noticeTitle="Draft disclosure — not formal legal counsel"
+      noticeBody="This page describes implemented application data handling alongside the existing privacy statement. It has not been formally reviewed by legal counsel and makes no regulatory compliance or retention-period guarantees."
+      sections={PRIVACY_SECTIONS}
+      crossLinkHref="/terms"
+      crossLinkLabel="Terms and Conditions"
+    />
+  );
+}
