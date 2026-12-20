@@ -196,8 +196,13 @@ test('Frontend Filters & Settings - filter mapping aligns with ProcessingStatus 
     path.resolve(__dirname, '../../frontend/src/app/settings/page.tsx'),
     'utf-8',
   );
+  const settingsViewSrc = fs.readFileSync(
+    path.resolve(__dirname, '../../frontend/src/components/verdant/SettingsView.tsx'),
+    'utf-8',
+  );
   assert.equal(settingsSrc.includes('Delete Permanently'), false);
-  assert.equal(settingsSrc.includes('Self-service full-account deletion'), true);
+  assert.equal(settingsViewSrc.includes('Delete Permanently'), false);
+  assert.equal(settingsViewSrc.includes('Self-service full-account deletion'), true);
 
   const rulesSrc = fs.readFileSync(path.resolve(__dirname, '../../firestore.rules'), 'utf-8');
   assert.ok(rulesSrc.includes('allow read, write: if false;'));

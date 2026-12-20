@@ -371,3 +371,13 @@ export function IconSendArrow({ size = 16, className }: IconProps) {
     </svg>
   );
 }
+
+export function IconUserCircle({ size = 18, className }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className={className}>
+      <circle cx="12" cy="12" r="9" />
+      <circle cx="12" cy="9.5" r="3" />
+      <path d="M6.8 18.6a6.2 6.2 0 0 1 10.4 0" />
+    </svg>
+  );
+}
