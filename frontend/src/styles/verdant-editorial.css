@@ -5141,6 +5141,145 @@ body:has(.ve-workspace) {
   }
 }
 
+/* ==========================================================================
+   Next Steps Checklist (/documents/[id]/next-steps)
+   ========================================================================== */
+
+.ve-dash-main:has(.ve-ns-root) {
+  max-width: 1120px;
+}
+
+.ve-ns-root {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ve-space-lg);
+  min-width: 0;
+}
+
+.ve-ns-progress-track {
+  width: 100%;
+  height: 8px;
+  background-color: var(--ve-color-background);
+  border: 1px solid var(--ve-color-border-decorative);
+  border-radius: var(--ve-radius-full);
+  overflow: hidden;
+}
+
+.ve-ns-progress-fill {
+  height: 100%;
+  background-color: var(--ve-color-primary);
+  border-radius: var(--ve-radius-full);
+  transition: width 260ms var(--ve-ease-out);
+}
+
+.ve-ns-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--ve-space-sm);
+}
+
+.ve-ns-item {
+  background-color: var(--ve-color-background);
+  border: 1px solid var(--ve-color-border-decorative);
+  border-radius: var(--ve-radius-panel);
+  padding: var(--ve-space-base);
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--ve-space-base);
+  transition:
+    background-color var(--ve-duration-state) var(--ve-ease-out),
+    border-color var(--ve-duration-state) var(--ve-ease-out);
+}
+
+.ve-ns-item.is-completed {
+  background-color: rgba(232, 240, 230, 0.32);
+  border-color: rgba(32, 92, 66, 0.28);
+}
+
+.ve-ns-check-label {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--ve-space-sm);
+  flex: 1 1 260px;
+  min-width: 0;
+  min-height: 44px;
+  cursor: pointer;
+}
+
+.ve-ns-checkbox {
+  width: 22px;
+  height: 22px;
+  flex: 0 0 22px;
+  margin-top: 2px;
+  accent-color: var(--ve-color-primary);
+  cursor: pointer;
+}
+
+.ve-ns-item-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.ve-ns-item-title {
+  color: var(--ve-color-on-surface);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.ve-ns-item.is-completed .ve-ns-item-title {
+  color: var(--ve-color-on-surface-muted);
+  text-decoration: line-through;
+}
+
+.ve-ns-question-row {
+  background-color: var(--ve-color-background);
+  border: 1px solid var(--ve-color-border-decorative);
+  border-radius: var(--ve-radius-panel);
+  padding: var(--ve-space-base);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ve-space-base);
+  flex-wrap: wrap;
+}
+
+.ve-ns-question-lead {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--ve-space-sm);
+  flex: 1 1 260px;
+  min-width: 0;
+}
+
+.ve-ns-q-num {
+  width: 28px;
+  height: 28px;
+  flex: 0 0 28px;
+  border-radius: var(--ve-radius-full);
+  background-color: var(--ve-color-surface);
+  border: 1px solid var(--ve-color-border-control);
+  color: var(--ve-color-on-surface);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+@media (max-width: 639px) {
+  .ve-ns-item {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .ve-ns-question-row {
+    align-items: stretch;
+  }
+}
+
 /* Reduced-Motion Compliance */
 @media (prefers-reduced-motion: reduce) {
   .ve-landing *,
