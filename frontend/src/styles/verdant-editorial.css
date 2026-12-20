@@ -4326,65 +4326,16 @@ body:has(.ve-workspace) {
   overflow-wrap: anywhere;
 }
 
-/* Q&A Section (Functionally Preserved, Styled Cleanly Inside Tab) */
-.ve-qa-form {
-  display: flex;
-  gap: var(--ve-space-sm);
-  align-items: stretch;
-  flex-wrap: wrap;
-}
-
-.ve-qa-input {
-  flex: 1 1 240px;
-  min-width: 0;
-  min-height: 44px;
-  padding: 10px var(--ve-space-base);
-  border-radius: var(--ve-radius-control);
-  border: 1px solid var(--ve-color-border-control);
-  background-color: var(--ve-color-surface);
-  color: var(--ve-color-on-surface);
-}
-
-.ve-qa-input::placeholder {
-  color: var(--ve-color-on-surface-muted);
-}
-
-.ve-qa-suggestions {
+/* Q&A Tab Panel — Document-Grounded Conversation */
+.ve-qa-panel {
   display: flex;
   flex-direction: column;
-  gap: var(--ve-space-sm);
+  gap: var(--ve-space-lg);
+  min-width: 0;
 }
 
-.ve-qa-suggest-grid {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--ve-space-sm);
-}
-
-.ve-qa-suggest-btn {
-  min-height: 44px;
-  padding: 8px var(--ve-space-md);
-  border-radius: var(--ve-radius-control);
-  border: 1px solid var(--ve-color-border-decorative);
+.ve-qa-context-card {
   background-color: var(--ve-color-background);
-  color: var(--ve-color-on-surface);
-  text-align: left;
-  cursor: pointer;
-  white-space: normal;
-  transition:
-    background-color var(--ve-duration-state) var(--ve-ease-out),
-    border-color var(--ve-duration-state) var(--ve-ease-out);
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .ve-qa-suggest-btn:hover:not(:disabled) {
-    background-color: var(--ve-color-ai-surface);
-    border-color: var(--ve-color-primary);
-  }
-}
-
-.ve-qa-card {
-  background-color: var(--ve-color-surface);
   border: 1px solid var(--ve-color-border-decorative);
   border-radius: var(--ve-radius-panel);
   padding: var(--ve-space-base);
@@ -4394,19 +4345,226 @@ body:has(.ve-workspace) {
   min-width: 0;
 }
 
+.ve-qa-context-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ve-space-sm);
+  flex-wrap: wrap;
+}
+
+.ve-qa-context-lead {
+  display: flex;
+  align-items: center;
+  gap: var(--ve-space-sm);
+  min-width: 0;
+  flex: 1 1 240px;
+}
+
+.ve-qa-context-title {
+  margin: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.ve-qa-grounding-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px var(--ve-space-md);
+  border-radius: var(--ve-radius-full);
+  background-color: var(--ve-color-ai-surface);
+  color: var(--ve-color-on-ai-surface);
+  border: 1px solid rgba(135, 140, 131, 0.25);
+  flex-shrink: 0;
+}
+
+.ve-qa-composer {
+  background-color: var(--ve-color-background);
+  border: 1px solid var(--ve-color-border-control);
+  border-radius: var(--ve-radius-panel);
+  padding: var(--ve-space-base);
+  display: flex;
+  flex-direction: column;
+  gap: var(--ve-space-sm);
+}
+
+.ve-qa-textarea {
+  width: 100%;
+  min-height: 76px;
+  padding: var(--ve-space-sm) var(--ve-space-md);
+  border-radius: var(--ve-radius-control);
+  border: 1px solid var(--ve-color-border-decorative);
+  background-color: var(--ve-color-surface);
+  color: var(--ve-color-on-surface);
+  resize: vertical;
+  font-family: var(--ve-font-sans);
+}
+
+.ve-qa-textarea::placeholder {
+  color: var(--ve-color-on-surface-muted);
+}
+
+.ve-qa-textarea:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+  background-color: var(--ve-color-background);
+}
+
+.ve-qa-composer-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ve-space-sm);
+  flex-wrap: wrap;
+}
+
+.ve-qa-suggestions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ve-space-xs);
+}
+
+.ve-qa-suggest-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ve-space-xs);
+}
+
+.ve-qa-suggest-btn {
+  min-height: 44px;
+  padding: 8px var(--ve-space-md);
+  border-radius: var(--ve-radius-control);
+  border: 1px solid var(--ve-color-border-control);
+  background-color: var(--ve-color-background);
+  color: var(--ve-color-on-surface);
+  text-align: left;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  white-space: normal;
+  transition:
+    background-color var(--ve-duration-state) var(--ve-ease-out),
+    border-color var(--ve-duration-state) var(--ve-ease-out),
+    transform var(--ve-duration-state) var(--ve-ease-out);
+}
+
+.ve-qa-suggest-btn:active:not(:disabled) {
+  transform: scale(0.985);
+}
+
+.ve-qa-suggest-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .ve-qa-suggest-btn:hover:not(:disabled) {
+    background-color: var(--ve-color-ai-surface);
+    border-color: var(--ve-color-primary);
+  }
+}
+
+.ve-qa-loading-card {
+  background-color: rgba(232, 240, 230, 0.5);
+  border: 1px solid rgba(135, 140, 131, 0.35);
+  border-radius: var(--ve-radius-panel);
+  padding: var(--ve-space-base);
+  display: flex;
+  flex-direction: column;
+  gap: var(--ve-space-sm);
+}
+
+.ve-qa-empty-card {
+  background-color: var(--ve-color-background);
+  border: 1px solid var(--ve-color-border-decorative);
+  border-radius: var(--ve-radius-panel);
+  padding: var(--ve-space-xl);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--ve-space-sm);
+}
+
+.ve-qa-history-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ve-space-md);
+  min-width: 0;
+}
+
+.ve-qa-history-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ve-space-sm);
+  padding-bottom: var(--ve-space-xs);
+  border-bottom: 1px solid var(--ve-color-border-decorative);
+}
+
+.ve-qa-card {
+  background-color: var(--ve-color-background);
+  border: 1px solid var(--ve-color-border-decorative);
+  border-radius: var(--ve-radius-panel);
+  padding: var(--ve-space-base);
+  display: flex;
+  flex-direction: column;
+  gap: var(--ve-space-md);
+  min-width: 0;
+}
+
 .ve-qa-question-head {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
   gap: var(--ve-space-sm);
   flex-wrap: wrap;
+  padding-bottom: var(--ve-space-sm);
+  border-bottom: 1px solid var(--ve-color-border-decorative);
+}
+
+.ve-qa-question-row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--ve-space-sm);
+  min-width: 0;
+  flex: 1 1 240px;
+}
+
+.ve-qa-q-badge {
+  width: 28px;
+  height: 28px;
+  flex: 0 0 28px;
+  border-radius: var(--ve-radius-full);
+  background-color: var(--ve-color-surface);
+  border: 1px solid var(--ve-color-border-control);
+  color: var(--ve-color-on-surface);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .ve-qa-question-title {
-  margin: 0;
+  margin: 2px 0 0;
   color: var(--ve-color-on-surface);
   font-weight: 600;
   overflow-wrap: anywhere;
+}
+
+.ve-qa-answer-box {
+  background-color: rgba(232, 240, 230, 0.48);
+  border: 1px solid rgba(135, 140, 131, 0.25);
+  border-radius: var(--ve-radius-control);
+  padding: var(--ve-space-md);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ve-qa-answer-box.is-fallback {
+  background-color: rgba(255, 243, 219, 0.55);
+  border-color: rgba(128, 82, 11, 0.25);
 }
 
 .ve-qa-answer-copy {
@@ -4415,12 +4573,68 @@ body:has(.ve-workspace) {
   overflow-wrap: anywhere;
 }
 
+.ve-qa-not-present {
+  background-color: rgba(253, 234, 236, 0.65);
+  border: 1px solid rgba(180, 35, 24, 0.25);
+  border-radius: var(--ve-radius-control);
+  padding: var(--ve-space-md);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
 .ve-qa-sources-list {
   display: flex;
   flex-direction: column;
   gap: var(--ve-space-xs);
-  padding-top: var(--ve-space-xs);
+}
+
+.ve-qa-cite-btn {
+  min-height: 44px;
+  padding: 6px var(--ve-space-md);
+  border-radius: var(--ve-radius-control);
+  border: 1px solid var(--ve-color-border-control);
+  background-color: var(--ve-color-surface);
+  color: var(--ve-color-on-ai-surface);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: fit-content;
+  max-width: 100%;
+  cursor: pointer;
+  text-align: left;
+  white-space: normal;
+  transition:
+    background-color var(--ve-duration-state) var(--ve-ease-out),
+    border-color var(--ve-duration-state) var(--ve-ease-out);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .ve-qa-cite-btn:hover {
+    background-color: var(--ve-color-ai-surface);
+    border-color: var(--ve-color-primary);
+  }
+}
+
+.ve-qa-panel-footer {
+  margin: 0;
+  padding-top: var(--ve-space-sm);
   border-top: 1px solid var(--ve-color-border-decorative);
+  color: var(--ve-color-on-surface-muted);
+}
+
+.ve-qa-legend-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ve-space-sm);
+  padding-top: var(--ve-space-sm);
+  border-top: 1px solid var(--ve-color-border-decorative);
+}
+
+.ve-qa-legend-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
 }
 
 /* Right Contextual Rail: Clause Index & Reading Caveats */

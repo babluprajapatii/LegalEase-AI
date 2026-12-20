@@ -12,6 +12,7 @@ import type {
 } from '../../../../shared/types';
 import { formatDocumentDate, formatFileSize } from './DashboardView';
 import { getExtensionBadge } from './UploadView';
+import DocumentQAPanel, { DEFAULT_QA_SUGGESTIONS } from './DocumentQAPanel';
 import {
   ReportExplainModal,
   ReportSourceModal,
@@ -48,18 +49,16 @@ export const REPORT_TABS: ReadonlyArray<{ id: ReportTab; label: string }> = [
   { id: 'qa', label: 'Q&A' },
 ];
 
-export const SUGGESTED_QA_QUESTIONS: readonly string[] = [
-  'What are my key obligations?',
-  'When does this agreement renew or expire?',
-  'What fees or financial penalties are mentioned?',
-  'Can either party terminate early?',
-];
+export const SUGGESTED_QA_QUESTIONS: readonly string[] = DEFAULT_QA_SUGGESTIONS;
 
 export interface AnalysisReportViewProps {
   documentId: string;
   record: AnalysisDocumentRecord | null;
   documentMeta?: DocumentMetadata | null;
   qaHistory: QASessionRecord[];
+  qaHistoryLoading?: boolean;
+  qaHistoryError?: string | null;
+  onRetryQAHistory?: () => void;
   loading: boolean;
   analyzing: boolean;
   error: string | null;
@@ -78,6 +77,7 @@ export interface AnalysisReportViewProps {
   onQuestionChange: (value: string) => void;
   onAskQuestion: (event: React.FormEvent) => void;
   onSelectSuggestedQuestion: (suggested: string) => void;
+  onRetryQuestion?: () => void;
   onDismissQAError?: () => void;
   sourceCitation: ReportCitation | null;
   onOpenSource: (citation: ReportCitation) => void;
@@ -163,6 +163,9 @@ export default function AnalysisReportView({
   record,
   documentMeta,
   qaHistory,
+  qaHistoryLoading = false,
+  qaHistoryError = null,
+  onRetryQAHistory,
   loading,
   analyzing,
   error,
@@ -181,6 +184,7 @@ export default function AnalysisReportView({
   onQuestionChange,
   onAskQuestion,
   onSelectSuggestedQuestion,
+  onRetryQuestion,
   onDismissQAError,
   sourceCitation,
   onOpenSource,
@@ -1177,148 +1181,87 @@ export default function AnalysisReportView({
               aria-labelledby="ve-tab-qa"
               className="ve-report-tabpanel"
             >
-              <div className="ve-report-card ve-qa-form-card">
-                <div>
-                  <p className="ve-mono-sm ve-report-eyebrow">DOCUMENT-GROUNDED ASSISTANT</p>
-                  <h2 className="ve-headline-sm ve-report-section-title">
-                    Document Q&amp;A Assistant
-                  </h2>
-                </div>
-
-                <form onSubmit={onAskQuestion} className="ve-qa-form">
-                  <label htmlFor="ve-qa-question-input" className="ve-skip-link">
-                    Ask a question about this document
-                  </label>
-                  <input
-                    id="ve-qa-question-input"
-                    type="text"
-                    value={question}
-                    onChange={(event) => onQuestionChange(event.target.value)}
-                    placeholder="Ask a question grounded strictly in this document…"
-                    className="ve-qa-input ve-body-lg"
-                  />
-                  <button
-                    type="submit"
-                    disabled={askingQA || !question.trim()}
-                    className="ve-btn ve-btn-primary ve-label-lg ve-report-action-btn"
-                  >
-                    {askingQA ? (
-                      <>
-                        <IconSpinner size={16} className="ve-auth-spinner" />
-                        <span>Asking…</span>
-                      </>
-                    ) : (
-                      <span>Ask</span>
-                    )}
-                  </button>
-                </form>
-
-                {qaError ? (
-                  <div role="alert" className="ve-dialog-error">
-                    <div className="ve-report-section-head">
-                      <p className="ve-body-lg" style={{ margin: 0 }}>
-                        {qaError}
-                      </p>
-                      {onDismissQAError ? (
-                        <button
-                          type="button"
-                          onClick={onDismissQAError}
-                          aria-label="Dismiss Q&A error"
-                          className="ve-docs-banner-dismiss"
-                        >
-                          <IconCloseX size={16} />
-                        </button>
-                      ) : null}
-                    </div>
-                  </div>
-                ) : null}
-
-                {qaHistory.length === 0 ? (
-                  <div className="ve-qa-suggestions">
-                    <p className="ve-body-lg ve-finding-why">
-                      Document Q&amp;A answers strictly from extracted text and identifies missing
-                      details honestly.
-                    </p>
-                    <div className="ve-qa-suggest-grid">
-                      {SUGGESTED_QA_QUESTIONS.map((suggested) => (
-                        <button
-                          key={suggested}
-                          type="button"
-                          onClick={() => onSelectSuggestedQuestion(suggested)}
-                          disabled={askingQA}
-                          className="ve-qa-suggest-btn ve-label-lg"
-                        >
-                          {suggested}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                ) : null}
-              </div>
-
-              {qaHistory.length > 0 ? (
-                <div className="ve-finding-list">
-                  {qaHistory.map((qa) => {
-                    const qaFallback = Boolean(qa.isFallback || qa.analysisMode === 'fallback');
-                    const isLimitedConfidence = qa.confidence === 'limited information';
-                    return (
-                      <article key={qa.id} className="ve-qa-card">
-                        <div className="ve-qa-question-head">
-                          <h3 className="ve-body-lg ve-qa-question-title">Q: {qa.question}</h3>
-                          <div className="ve-attention-counts">
-                            {qaFallback ? (
-                              <span className="ve-status-pill ve-status-pill--progress ve-mono-sm">
-                                △ Rule-based fallback
-                              </span>
-                            ) : null}
-                            <span
-                              className={`ve-status-pill ve-mono-sm ${
-                                isLimitedConfidence
-                                  ? 've-status-pill--progress'
-                                  : 've-status-pill--complete'
-                              }`}
-                            >
-                              {isLimitedConfidence
-                                ? '△ Limited information'
-                                : '○ Review the evidence'}
-                            </span>
-                            {qa.isNotPresent ? (
-                              <span className="ve-status-pill ve-status-pill--failed ve-mono-sm">
-                                Not clearly stated in document
-                              </span>
-                            ) : null}
-                          </div>
-                        </div>
-
-                        <p className="ve-body-lg ve-qa-answer-copy">{qa.answer}</p>
-
-                        {qa.sources && qa.sources.length > 0 ? (
-                          <div className="ve-qa-sources-list">
-                            <span className="ve-mono-sm ve-report-eyebrow">GROUNDED SOURCES</span>
-                            {qa.sources.map((src, sIdx) => (
-                              <blockquote key={sIdx} className="ve-excerpt-quote ve-excerpt-md">
-                                {src.text}
-                                <span
-                                  className="ve-mono-sm ve-finding-loc"
-                                  style={{ display: 'block', marginTop: '4px' }}
-                                >
-                                  {formatLocationLabel(src.section, src.page)}
-                                </span>
-                              </blockquote>
-                            ))}
-                          </div>
-                        ) : null}
-                      </article>
-                    );
-                  })}
-                </div>
-              ) : null}
+              <DocumentQAPanel
+                documentName={displayTitle}
+                suggestedQuestions={Array.from(
+                  new Set([
+                    ...risks
+                      .map((r) => r.suggestedQuestion?.trim())
+                      .filter((q): q is string => Boolean(q)),
+                    ...DEFAULT_QA_SUGGESTIONS,
+                  ]),
+                ).slice(0, 4)}
+                qaHistory={qaHistory}
+                qaHistoryLoading={qaHistoryLoading}
+                qaHistoryError={qaHistoryError}
+                onRetryHistory={onRetryQAHistory}
+                question={question}
+                askingQA={askingQA}
+                qaDisabled={
+                  documentMeta?.processingStatus === 'uploading' ||
+                  documentMeta?.processingStatus === 'validating' ||
+                  documentMeta?.processingStatus === 'extracting'
+                }
+                qaError={qaError}
+                onQuestionChange={onQuestionChange}
+                onAskQuestion={onAskQuestion}
+                onSelectSuggestedQuestion={onSelectSuggestedQuestion}
+                onRetryQuestion={onRetryQuestion}
+                onDismissQAError={onDismissQAError}
+                onOpenSource={onOpenSource}
+              />
             </section>
           ) : null}
         </div>
 
         {/* Sticky Contextual Right Rail */}
         <aside aria-label="Clause index and reading caveats" className="ve-report-rail">
+          {activeTab === 'qa' ? (
+            <section className="ve-report-card" aria-label="How Q&amp;A Grounding Works">
+              <div className="ve-report-section-head">
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <IconVerifiedSeal size={18} />
+                  <h2 className="ve-headline-sm ve-report-section-title">
+                    How Q&amp;A Grounding Works
+                  </h2>
+                </div>
+              </div>
+              <p className="ve-body-lg ve-finding-why" style={{ margin: 0 }}>
+                Every response is restricted to excerpts in this document. External web search,
+                legal precedent lookup, and multi-document chat are not used.
+              </p>
+              <div className="ve-qa-legend-list">
+                <span className="ve-mono-sm ve-report-eyebrow">
+                  CONFIDENCE LABELS (NOT LEGAL CERTAINTY)
+                </span>
+                <div className="ve-qa-legend-item">
+                  <span className="ve-badge ve-badge-risk-low" style={{ width: 'fit-content' }}>
+                    <span aria-hidden="true">○</span> Highly confident
+                  </span>
+                  <span className="ve-label-lg ve-finding-why">
+                    Directly stated in an extracted section.
+                  </span>
+                </div>
+                <div className="ve-qa-legend-item">
+                  <span className="ve-badge ve-badge-risk-review" style={{ width: 'fit-content' }}>
+                    <span aria-hidden="true">△</span> Moderately confident
+                  </span>
+                  <span className="ve-label-lg ve-finding-why">
+                    Supported by excerpts, with a noted caveat or missing detail.
+                  </span>
+                </div>
+                <div className="ve-qa-legend-item">
+                  <span className="ve-badge ve-badge-risk-high" style={{ width: 'fit-content' }}>
+                    <span aria-hidden="true">▲</span> Limited information
+                  </span>
+                  <span className="ve-label-lg ve-finding-why">
+                    Information is absent or ambiguous in the document.
+                  </span>
+                </div>
+              </div>
+            </section>
+          ) : null}
+
           <section className="ve-report-card">
             <div className="ve-report-section-head">
               <h2 className="ve-mono-sm ve-report-eyebrow">CLAUSE INDEX ({clauses.length})</h2>

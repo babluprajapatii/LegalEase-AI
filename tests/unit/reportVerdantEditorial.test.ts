@@ -224,7 +224,7 @@ test('reportVerdantEditorial - page.tsx preserves ProtectedRoute, auth, real API
   assert.ok(pageSrc.includes('AnalysisReportView'));
   assert.ok(pageSrc.includes('getAnalysis(token, documentId)'));
   assert.ok(pageSrc.includes('analyzeDocument(token, documentId)'));
-  assert.ok(pageSrc.includes('askQuestion(token, documentId, qText.trim())'));
+  assert.ok(pageSrc.includes('askQuestion(token, documentId, qText)'));
   assert.ok(pageSrc.includes('getQASessions(token, documentId)'));
   assert.ok(pageSrc.includes('explainClause('));
   assert.ok(pageSrc.includes('getDocument(token, documentId)'));
@@ -345,7 +345,8 @@ test('reportVerdantEditorial - renders all 6 report tabs including Clauses, Obli
   const emptyQaHtml = renderToStaticMarkup(
     React.createElement(AnalysisReportView, makeProps({ activeTab: 'qa', qaHistory: [] })),
   );
-  assert.ok(emptyQaHtml.includes('Document Q&amp;A Assistant'));
+  assert.ok(emptyQaHtml.includes('ACTIVE DOCUMENT CONTEXT'));
+  assert.ok(emptyQaHtml.includes('Document-Grounded Only'));
   assert.ok(emptyQaHtml.includes(SUGGESTED_QA_QUESTIONS[0]));
 
   const populatedQaHtml = renderToStaticMarkup(
@@ -367,9 +368,9 @@ test('reportVerdantEditorial - renders all 6 report tabs including Clauses, Obli
     ),
   );
   assert.ok(populatedQaHtml.includes('Q&amp;A request failed: timeout'));
-  assert.ok(populatedQaHtml.includes('Review the evidence'));
+  assert.ok(populatedQaHtml.includes('Highly confident'));
   assert.ok(populatedQaHtml.includes('Limited information'));
-  assert.ok(populatedQaHtml.includes('Not clearly stated in document'));
+  assert.ok(populatedQaHtml.includes('INFORMATION NOT PRESENT IN THIS DOCUMENT'));
   assert.ok(populatedQaHtml.includes('Rule-based fallback'));
 });
 
