@@ -309,6 +309,11 @@ export class FirestoreService {
           this.qaStore.delete(key);
         }
       }
+      for (const [key, comparison] of this.comparisonStore.entries()) {
+        if (comparison?.documentId1 === id || comparison?.documentId2 === id) {
+          this.comparisonStore.delete(key);
+        }
+      }
     }
 
     if (this.isFirestoreAvailable() || this.isProductionRuntime()) {
@@ -316,14 +321,25 @@ export class FirestoreService {
         const db = this.getProductionDatabaseOrThrow('deleteDocument');
         await db.collection('documents').doc(id).delete();
 
-        const [analysesSnap, qaSnap] = await Promise.all([
+        const [analysesSnap, qaSnap, cmp1Snap, cmp2Snap] = await Promise.all([
           db.collection('analyses').where('documentId', '==', id).get(),
           db.collection('qa_sessions').where('documentId', '==', id).get(),
+          db.collection('comparisons').where('documentId1', '==', id).get(),
+          db.collection('comparisons').where('documentId2', '==', id).get(),
         ]);
 
+        const seenPaths = new Set<string>();
         const deletes: Promise<unknown>[] = [];
-        analysesSnap.forEach((docSnap) => deletes.push(docSnap.ref.delete()));
-        qaSnap.forEach((docSnap) => deletes.push(docSnap.ref.delete()));
+        const queueDelete = (docSnap: FirebaseFirestore.QueryDocumentSnapshot) => {
+          if (!seenPaths.has(docSnap.ref.path)) {
+            seenPaths.add(docSnap.ref.path);
+            deletes.push(docSnap.ref.delete());
+          }
+        };
+        analysesSnap.forEach(queueDelete);
+        qaSnap.forEach(queueDelete);
+        cmp1Snap.forEach(queueDelete);
+        cmp2Snap.forEach(queueDelete);
         if (deletes.length > 0) {
           await Promise.all(deletes);
         }

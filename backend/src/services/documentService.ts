@@ -18,6 +18,27 @@ export class DocumentService {
   // Extracted text lives in this process-memory map so analysis/QA/compare can
   // reach it without leaking document contents into the database.
   private extractedTextStore = new Map<string, string>();
+  private static readonly MAX_EXTRACTED_CACHE_ENTRIES = 100;
+  private static readonly MAX_UPLOAD_SIZE_BYTES = 10 * 1024 * 1024;
+
+  private setExtractedText(documentId: string, text: string): void {
+    if (this.extractedTextStore.has(documentId)) {
+      this.extractedTextStore.delete(documentId);
+    } else if (this.extractedTextStore.size >= DocumentService.MAX_EXTRACTED_CACHE_ENTRIES) {
+      const oldestKey = this.extractedTextStore.keys().next().value;
+      if (oldestKey !== undefined) {
+        this.extractedTextStore.delete(oldestKey);
+      }
+    }
+    this.extractedTextStore.set(documentId, text);
+  }
+
+  private assertScopedStoragePath(storagePath: string, userId: string, documentId: string): void {
+    const expectedPrefix = `users/${userId}/documents/${documentId}/`;
+    if (!storagePath.startsWith(expectedPrefix) || storagePath.includes('..')) {
+      throw new Error('Access denied: invalid storage path scope');
+    }
+  }
 
   constructor(
     storageService = new StorageService(),
@@ -56,31 +77,50 @@ export class DocumentService {
     if (!filename || filename.trim().length === 0) {
       errors.push('Filename is required');
     } else {
+      if (filename.length > 255) {
+        errors.push('Invalid filename: exceeds maximum length of 255 characters');
+      }
+      if (/[\x00-\x1F\x7F]/.test(filename)) {
+        errors.push('Invalid filename: control characters detected');
+      }
       // Path traversal & malicious filename check
       if (filename.includes('/') || filename.includes('\\') || filename.includes('..')) {
         errors.push('Invalid filename: path traversal characters detected');
       }
     }
 
+    const allowedTypes = [
+      'application/pdf',
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      'application/docx',
+      'text/plain',
+    ];
+    const normalizedContentType = contentType ? contentType.toLowerCase() : '';
+
     if (!contentType || contentType.trim().length === 0) {
       errors.push('Content-Type is required');
-    } else {
-      const allowedTypes = [
-        'application/pdf',
-        'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-        'application/docx',
-        'text/plain',
-      ];
-      if (!allowedTypes.includes(contentType.toLowerCase())) {
-        errors.push('Invalid Content-Type. Allowed file types: PDF, DOCX, TXT');
-      }
+    } else if (!allowedTypes.includes(normalizedContentType)) {
+      errors.push('Invalid Content-Type. Allowed file types: PDF, DOCX, TXT');
     }
 
     if (filename) {
-      const extension = filename.slice(filename.lastIndexOf('.')).toLowerCase();
+      const dotIndex = filename.lastIndexOf('.');
+      const extension = dotIndex >= 0 ? filename.slice(dotIndex).toLowerCase() : '';
       const allowedExtensions = ['.pdf', '.docx', '.txt'];
       if (!allowedExtensions.includes(extension)) {
         errors.push('Invalid file extension. Allowed extensions: .pdf, .docx, .txt');
+      } else if (allowedTypes.includes(normalizedContentType)) {
+        const expectedMimeByExt: Record<string, string[]> = {
+          '.pdf': ['application/pdf'],
+          '.docx': [
+            'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+            'application/docx',
+          ],
+          '.txt': ['text/plain'],
+        };
+        if (!expectedMimeByExt[extension]?.includes(normalizedContentType)) {
+          errors.push('Content-Type does not match file extension');
+        }
       }
     }
 
@@ -193,6 +233,14 @@ export class DocumentService {
       throw new Error('Access denied: ownership verification failed');
     }
 
+    if (metadata.processingStatus === ProcessingStatus.COMPLETE) {
+      throw new Error('Document has already been processed and cannot be overwritten');
+    }
+
+    const storagePath =
+      metadata.storagePath || `users/${userId}/documents/${documentId}/original`;
+    this.assertScopedStoragePath(storagePath, userId, documentId);
+
     // Step 1: Update status to validating
     await this.firestoreService.updateDocument(documentId, {
       processingStatus: ProcessingStatus.VALIDATING,
@@ -203,14 +251,16 @@ export class DocumentService {
     // caller can detect them and retry with a server-side file buffer if needed.
     let buffer: Buffer;
     if (providedBuffer) {
+      if (
+        providedBuffer.length === 0 ||
+        providedBuffer.length > DocumentService.MAX_UPLOAD_SIZE_BYTES
+      ) {
+        throw new Error('Validation failed: file buffer must be between 1 byte and 10 MB');
+      }
       buffer = providedBuffer;
       // Upload the provided buffer to Cloud Storage server-side (best-effort, non-fatal).
       try {
-        await this.storageService.uploadFileBuffer(
-          metadata.storagePath || `users/${userId}/documents/${documentId}/original`,
-          buffer,
-          metadata.contentType,
-        );
+        await this.storageService.uploadFileBuffer(storagePath, buffer, metadata.contentType);
       } catch (uploadErr) {
         logger.warn('Server-side buffer upload to GCS failed (non-fatal, continuing processing)', {
           documentId,
@@ -222,9 +272,7 @@ export class DocumentService {
       // If GCS is unavailable (e.g. local dev without credentials), throw so the
       // handler returns 500 and the frontend can recover via the buffer fallback path.
       try {
-        buffer = await this.storageService.downloadFileBuffer(
-          metadata.storagePath || `users/${userId}/documents/${documentId}/original`,
-        );
+        buffer = await this.storageService.downloadFileBuffer(storagePath);
       } catch (downloadErr) {
         const message = downloadErr instanceof Error ? downloadErr.message : String(downloadErr);
         logger.error(
@@ -262,7 +310,7 @@ export class DocumentService {
 
       // Step 5: Mark complete with metadata & chunks
       // rules.md §19: store extracted text in-process memory, never in Firestore.
-      this.extractedTextStore.set(documentId, extracted.text);
+      this.setExtractedText(documentId, extracted.text);
 
       const firestoreUpdates: Partial<ExtendedDocumentMetadata> = {
         processingStatus: ProcessingStatus.COMPLETE,
@@ -364,9 +412,10 @@ export class DocumentService {
 
     if (doc.storagePath && doc.processingStatus === ProcessingStatus.COMPLETE) {
       try {
+        this.assertScopedStoragePath(doc.storagePath, userId, doc.id);
         const buffer = await this.storageService.downloadFileBuffer(doc.storagePath);
         const extracted = await this.extractionService.extractText(buffer, doc.contentType);
-        this.extractedTextStore.set(doc.id, extracted.text);
+        this.setExtractedText(doc.id, extracted.text);
         doc.extractedText = extracted.text;
         return doc;
       } catch (recoverErr) {
@@ -399,6 +448,7 @@ export class DocumentService {
 
     if (doc.storagePath) {
       try {
+        this.assertScopedStoragePath(doc.storagePath, userId, doc.id);
         await this.storageService.deleteStorageFile(doc.storagePath);
       } catch (error) {
         logger.warn('GCS file deletion warning', {

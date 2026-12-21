@@ -1,8 +1,16 @@
 import { Router, Response } from 'express';
 import { authenticateToken, AuthenticatedRequest } from '../middleware/auth';
+import { aiRateLimitMiddleware } from '../middleware/rateLimit';
 import documentHandlers from '../handlers/documents';
 import userHandlers from '../handlers/users';
 import { documentService } from '../services/documentService';
+import { formatSafeError, logger } from '../utils/logging';
+
+const DOCUMENT_ID_PATTERN = /^[a-zA-Z0-9_-]{1,128}$/;
+
+function isValidDocumentId(value: unknown): value is string {
+  return typeof value === 'string' && DOCUMENT_ID_PATTERN.test(value);
+}
 
 const router = Router();
 
@@ -19,6 +27,7 @@ router.use('/users', userHandlers);
 router.post(
   '/analyze',
   authenticateToken,
+  aiRateLimitMiddleware,
   async (req: AuthenticatedRequest, res: Response): Promise<void> => {
     try {
       if (!req.user) {
@@ -27,8 +36,8 @@ router.post(
       }
 
       const { documentId } = req.body || {};
-      if (!documentId) {
-        res.status(400).json({ success: false, error: 'documentId is required in request body' });
+      if (!isValidDocumentId(documentId)) {
+        res.status(400).json({ success: false, error: 'A valid documentId is required in request body' });
         return;
       }
 
@@ -40,13 +49,14 @@ router.post(
         message: 'Document analysis completed successfully',
       });
     } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : String(error);
+      const safeErr = formatSafeError(error);
+      const message = safeErr.message;
       if (message.includes('not found')) {
-        res.status(404).json({ success: false, error: message });
+        res.status(404).json({ success: false, error: 'Document not found' });
         return;
       }
       if (message.includes('Access denied')) {
-        res.status(403).json({ success: false, error: message });
+        res.status(403).json({ success: false, error: 'Access denied' });
         return;
       }
       if (message.includes('database_unavailable') || message.includes('storage_unavailable')) {
@@ -56,7 +66,8 @@ router.post(
         });
         return;
       }
-      res.status(500).json({ success: false, error: message || 'Document analysis failed' });
+      logger.error('Alias /analyze request failed', { userId: req.user?.uid, error: safeErr });
+      res.status(500).json({ success: false, error: 'Document analysis failed' });
     }
   },
 );
@@ -65,6 +76,7 @@ router.post(
 router.post(
   '/compare',
   authenticateToken,
+  aiRateLimitMiddleware,
   async (req: AuthenticatedRequest, res: Response): Promise<void> => {
     try {
       if (!req.user) {
@@ -73,10 +85,10 @@ router.post(
       }
 
       const { documentId1, documentId2 } = req.body || {};
-      if (!documentId1 || !documentId2) {
+      if (!isValidDocumentId(documentId1) || !isValidDocumentId(documentId2)) {
         res
           .status(400)
-          .json({ success: false, error: 'Both documentId1 and documentId2 are required' });
+          .json({ success: false, error: 'Valid documentId1 and documentId2 values are required' });
         return;
       }
 
@@ -88,17 +100,18 @@ router.post(
         message: 'Document comparison completed successfully',
       });
     } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : String(error);
+      const safeErr = formatSafeError(error);
+      const message = safeErr.message;
       if (message.includes('not found')) {
-        res.status(404).json({ success: false, error: message });
+        res.status(404).json({ success: false, error: 'Document not found' });
         return;
       }
       if (message.includes('Access denied')) {
-        res.status(403).json({ success: false, error: message });
+        res.status(403).json({ success: false, error: 'Access denied' });
         return;
       }
       if (message.includes('Cannot compare a document with itself')) {
-        res.status(400).json({ success: false, error: message });
+        res.status(400).json({ success: false, error: 'Cannot compare a document with itself' });
         return;
       }
       if (message.includes('database_unavailable') || message.includes('storage_unavailable')) {
@@ -108,7 +121,8 @@ router.post(
         });
         return;
       }
-      res.status(500).json({ success: false, error: message || 'Document comparison failed' });
+      logger.error('Alias /compare request failed', { userId: req.user?.uid, error: safeErr });
+      res.status(500).json({ success: false, error: 'Document comparison failed' });
     }
   },
 );

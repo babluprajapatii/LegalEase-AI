@@ -2,10 +2,29 @@ import { Router, Response } from 'express';
 import { body } from 'express-validator';
 import { validate } from '../middleware/validation';
 import { authenticateToken, AuthenticatedRequest } from '../middleware/auth';
+import { aiRateLimitMiddleware } from '../middleware/rateLimit';
 import { documentService } from '../services/documentService';
 import { formatSafeError, logger } from '../utils/logging';
 
 const router = Router();
+const MAX_UPLOAD_SIZE_BYTES = 10 * 1024 * 1024;
+const MAX_QUESTION_LENGTH = 2000;
+const MAX_CLAUSE_NAME_LENGTH = 200;
+const MAX_CLAUSE_TEXT_LENGTH = 10_000;
+const DOCUMENT_ID_PATTERN = /^[a-zA-Z0-9_-]{1,128}$/;
+const BASE64_PATTERN = /^[A-Za-z0-9+/]+={0,2}$/;
+
+function parseDocumentIdParam(rawId: string | string[] | undefined): string | null {
+  const value = Array.isArray(rawId) ? rawId[0] : rawId;
+  if (typeof value !== 'string' || !DOCUMENT_ID_PATTERN.test(value)) {
+    return null;
+  }
+  return value;
+}
+
+function isValidDocumentId(value: unknown): value is string {
+  return typeof value === 'string' && DOCUMENT_ID_PATTERN.test(value);
+}
 
 function sendDocumentRouteError(
   res: Response,
@@ -13,20 +32,23 @@ function sendDocumentRouteError(
   logLabel: string,
   fallbackErrorMessage: string,
   context: Record<string, unknown> = {},
-  exposeMessage = false,
 ): void {
   const safeErr = formatSafeError(error);
   const message = safeErr.message;
 
   if (message.includes('not found')) {
-    res.status(404).json({ success: false, error: message });
+    res.status(404).json({ success: false, error: 'Document not found' });
     return;
   }
   if (message.includes('Access denied')) {
-    res.status(403).json({ success: false, error: message });
+    res.status(403).json({ success: false, error: 'Access denied' });
     return;
   }
-  if (message.includes('Cannot compare a document with itself') || message.includes('Validation failed')) {
+  if (
+    message.includes('Cannot compare a document with itself') ||
+    message.includes('Validation failed') ||
+    message.includes('already been processed')
+  ) {
     res.status(400).json({ success: false, error: message });
     return;
   }
@@ -52,7 +74,7 @@ function sendDocumentRouteError(
   logger.error(logLabel, { ...context, error: safeErr });
   res.status(500).json({
     success: false,
-    error: exposeMessage ? message || fallbackErrorMessage : fallbackErrorMessage,
+    error: fallbackErrorMessage,
   });
 }
 
@@ -75,7 +97,8 @@ router.post(
       }
 
       const { filename, contentType, size } = req.body;
-      const parsedSize = parseInt(size, 10);
+      const numericSize = typeof size === 'number' ? size : Number(size);
+      const parsedSize = Number.isSafeInteger(numericSize) ? numericSize : NaN;
 
       const validationResult = await documentService.validateDocumentUpload({
         filename,
@@ -129,14 +152,36 @@ router.post(
         return;
       }
 
-      const documentId = Array.isArray(req.params.id)
-        ? req.params.id[0]!
-        : (req.params.id as string);
+      const documentId = parseDocumentIdParam(req.params.id);
+      if (!documentId) {
+        res.status(400).json({ success: false, error: 'Invalid document ID' });
+        return;
+      }
 
       let providedBuffer: Buffer | undefined;
       const { fileData } = req.body || {};
-      if (fileData && typeof fileData === 'string') {
-        providedBuffer = Buffer.from(fileData, 'base64');
+      if (fileData !== undefined) {
+        if (typeof fileData !== 'string') {
+          res.status(400).json({ success: false, error: 'fileData must be a base64 string' });
+          return;
+        }
+        const normalizedBase64 = fileData.replace(/\s+/g, '');
+        if (
+          normalizedBase64.length === 0 ||
+          normalizedBase64.length % 4 !== 0 ||
+          !BASE64_PATTERN.test(normalizedBase64)
+        ) {
+          res.status(400).json({ success: false, error: 'Invalid base64 fileData payload' });
+          return;
+        }
+        providedBuffer = Buffer.from(normalizedBase64, 'base64');
+        if (providedBuffer.length === 0 || providedBuffer.length > MAX_UPLOAD_SIZE_BYTES) {
+          res.status(400).json({
+            success: false,
+            error: 'Uploaded file buffer must be between 1 byte and 10 MB',
+          });
+          return;
+        }
       }
 
       const updatedMetadata = await documentService.confirmAndProcessUpload(
@@ -220,6 +265,7 @@ router.get(
 router.post(
   '/compare',
   authenticateToken,
+  aiRateLimitMiddleware,
   async (req: AuthenticatedRequest, res: Response): Promise<void> => {
     try {
       if (!req.user) {
@@ -228,10 +274,10 @@ router.post(
       }
 
       const { documentId1, documentId2 } = req.body || {};
-      if (!documentId1 || !documentId2) {
+      if (!isValidDocumentId(documentId1) || !isValidDocumentId(documentId2)) {
         res.status(400).json({
           success: false,
-          error: 'Both documentId1 and documentId2 are required in request body',
+          error: 'Valid documentId1 and documentId2 values are required in request body',
         });
         return;
       }
@@ -254,7 +300,6 @@ router.post(
         'Document comparison failed',
         'Document comparison failed',
         { userId: req.user?.uid },
-        true,
       );
     }
   },
@@ -286,7 +331,6 @@ router.get(
         'Failed to list comparisons',
         'Failed to list comparisons',
         { userId: req.user?.uid },
-        true,
       );
     }
   },
@@ -306,9 +350,11 @@ router.get(
         return;
       }
 
-      const documentId = Array.isArray(req.params.id)
-        ? req.params.id[0]!
-        : (req.params.id as string);
+      const documentId = parseDocumentIdParam(req.params.id);
+      if (!documentId) {
+        res.status(400).json({ success: false, error: 'Invalid document ID' });
+        return;
+      }
       const document = await documentService.getDocumentById(documentId, req.user.uid);
 
       res.status(200).json({
@@ -337,9 +383,11 @@ router.delete(
         return;
       }
 
-      const documentId = Array.isArray(req.params.id)
-        ? req.params.id[0]!
-        : (req.params.id as string);
+      const documentId = parseDocumentIdParam(req.params.id);
+      if (!documentId) {
+        res.status(400).json({ success: false, error: 'Invalid document ID' });
+        return;
+      }
       await documentService.deleteDocument(documentId, req.user.uid);
 
       res.status(200).json({
@@ -362,6 +410,7 @@ router.delete(
 router.post(
   '/:id/analyze',
   authenticateToken,
+  aiRateLimitMiddleware,
   async (req: AuthenticatedRequest, res: Response): Promise<void> => {
     try {
       if (!req.user) {
@@ -369,9 +418,11 @@ router.post(
         return;
       }
 
-      const documentId = Array.isArray(req.params.id)
-        ? req.params.id[0]!
-        : (req.params.id as string);
+      const documentId = parseDocumentIdParam(req.params.id);
+      if (!documentId) {
+        res.status(400).json({ success: false, error: 'Invalid document ID' });
+        return;
+      }
 
       const analysisRecord = await documentService.analyzeDocument(documentId, req.user.uid);
 
@@ -387,7 +438,6 @@ router.post(
         'Document analysis request failed',
         'Failed to complete document analysis',
         { documentId: req.params.id },
-        true,
       );
     }
   },
@@ -407,9 +457,11 @@ router.get(
         return;
       }
 
-      const documentId = Array.isArray(req.params.id)
-        ? req.params.id[0]!
-        : (req.params.id as string);
+      const documentId = parseDocumentIdParam(req.params.id);
+      if (!documentId) {
+        res.status(400).json({ success: false, error: 'Invalid document ID' });
+        return;
+      }
 
       const analysisRecord = await documentService.getDocumentAnalysis(documentId, req.user.uid);
       if (!analysisRecord) {
@@ -438,6 +490,7 @@ router.get(
 router.post(
   '/:id/qa',
   authenticateToken,
+  aiRateLimitMiddleware,
   async (req: AuthenticatedRequest, res: Response): Promise<void> => {
     try {
       if (!req.user) {
@@ -445,13 +498,22 @@ router.post(
         return;
       }
 
-      const documentId = Array.isArray(req.params.id)
-        ? req.params.id[0]!
-        : (req.params.id as string);
+      const documentId = parseDocumentIdParam(req.params.id);
+      if (!documentId) {
+        res.status(400).json({ success: false, error: 'Invalid document ID' });
+        return;
+      }
       const { question } = req.body || {};
 
       if (!question || typeof question !== 'string' || question.trim().length === 0) {
         res.status(400).json({ success: false, error: 'question string is required' });
+        return;
+      }
+      if (question.trim().length > MAX_QUESTION_LENGTH) {
+        res.status(400).json({
+          success: false,
+          error: `question must not exceed ${MAX_QUESTION_LENGTH} characters`,
+        });
         return;
       }
 
@@ -472,7 +534,6 @@ router.post(
         'Document Q&A failed',
         'Document Q&A failed',
         { documentId: req.params.id },
-        true,
       );
     }
   },
@@ -492,9 +553,11 @@ router.get(
         return;
       }
 
-      const documentId = Array.isArray(req.params.id)
-        ? req.params.id[0]!
-        : (req.params.id as string);
+      const documentId = parseDocumentIdParam(req.params.id);
+      if (!documentId) {
+        res.status(400).json({ success: false, error: 'Invalid document ID' });
+        return;
+      }
 
       const qaHistory = await documentService.getQASessions(documentId, req.user.uid);
 
@@ -509,7 +572,6 @@ router.get(
         'Failed to fetch Q&A history',
         'Failed to fetch Q&A history',
         { documentId: req.params.id },
-        true,
       );
     }
   },
@@ -522,6 +584,7 @@ router.get(
 router.post(
   '/:id/explain-clause',
   authenticateToken,
+  aiRateLimitMiddleware,
   async (req: AuthenticatedRequest, res: Response): Promise<void> => {
     try {
       if (!req.user) {
@@ -529,14 +592,36 @@ router.post(
         return;
       }
 
-      const documentId = Array.isArray(req.params.id)
-        ? req.params.id[0]!
-        : (req.params.id as string);
+      const documentId = parseDocumentIdParam(req.params.id);
+      if (!documentId) {
+        res.status(400).json({ success: false, error: 'Invalid document ID' });
+        return;
+      }
       const { clauseName, originalText } = req.body || {};
 
-      if (!clauseName || typeof clauseName !== 'string') {
+      if (!clauseName || typeof clauseName !== 'string' || clauseName.trim().length === 0) {
         res.status(400).json({ success: false, error: 'clauseName is required' });
         return;
+      }
+      if (clauseName.trim().length > MAX_CLAUSE_NAME_LENGTH) {
+        res.status(400).json({
+          success: false,
+          error: `clauseName must not exceed ${MAX_CLAUSE_NAME_LENGTH} characters`,
+        });
+        return;
+      }
+      if (originalText !== undefined) {
+        if (typeof originalText !== 'string') {
+          res.status(400).json({ success: false, error: 'originalText must be a string' });
+          return;
+        }
+        if (originalText.length > MAX_CLAUSE_TEXT_LENGTH) {
+          res.status(400).json({
+            success: false,
+            error: `originalText must not exceed ${MAX_CLAUSE_TEXT_LENGTH} characters`,
+          });
+          return;
+        }
       }
 
       const explanation = await documentService.explainClause(
@@ -557,7 +642,6 @@ router.post(
         'Failed to explain clause',
         'Failed to explain clause',
         { documentId: req.params.id },
-        true,
       );
     }
   },

@@ -25,7 +25,7 @@ test('serverStartup - notFoundHandler returns 404 with route description', () =>
   assert.equal(responseData?.error, 'Route POST /api/nonexistent-route not found');
 });
 
-test('serverStartup - errorHandler returns 500 without leaking stack traces in production mode', () => {
+test('serverStartup - errorHandler returns 500 without leaking internal messages or stack traces in production mode', () => {
   const originalEnv = process.env.NODE_ENV;
   process.env.NODE_ENV = 'production';
 
@@ -48,7 +48,7 @@ test('serverStartup - errorHandler returns 500 without leaking stack traces in p
   errorHandler(mockError, mockReq, mockRes, () => {});
 
   assert.equal(statusSet, 500);
-  assert.equal(responseData?.error, 'Database connection failed');
+  assert.equal(responseData?.error, 'Internal Server Error');
   assert.equal(responseData?.stack, undefined);
 
   process.env.NODE_ENV = originalEnv;

@@ -204,6 +204,9 @@ export async function readinessCheckHandler(_req: Request, res: Response): Promi
     const runtimeEnv = process.env.NODE_ENV || 'development';
     const { services, aiStatus, coreReady } = await evaluateDependencies();
 
+    const safeAiStatus: AIServiceStatus =
+      runtimeEnv === 'production' ? { ...aiStatus, lastError: null } : aiStatus;
+
     const response: HealthCheckResponse = {
       status: coreReady ? (aiStatus.runtimeStatus === 'configured' ? 'ready' : 'degraded') : 'not_ready',
       timestamp: new Date().toISOString(),
@@ -211,7 +214,7 @@ export async function readinessCheckHandler(_req: Request, res: Response): Promi
       environment: runtimeEnv,
       version: '1.0.0',
       services,
-      ai: aiStatus,
+      ai: safeAiStatus,
     };
 
     res.status(coreReady ? 200 : 503).json(response);
@@ -251,6 +254,9 @@ export async function healthCheckHandler(_req: Request, res: Response): Promise<
       status = 'degraded';
     }
 
+    const safeAiStatus: AIServiceStatus =
+      runtimeEnv === 'production' ? { ...aiStatus, lastError: null } : aiStatus;
+
     const response: HealthCheckResponse = {
       status,
       timestamp: new Date().toISOString(),
@@ -258,18 +264,17 @@ export async function healthCheckHandler(_req: Request, res: Response): Promise<
       environment: runtimeEnv,
       version: '1.0.0',
       services,
-      ai: aiStatus,
+      ai: safeAiStatus,
     };
 
     res.status(httpStatus).json(response);
   } catch (error: unknown) {
-    const msg = error instanceof Error ? error.message : String(error);
     logger.error('Health check failed', { error: formatSafeError(error) });
 
     res.status(503).json({
       status: 'unhealthy',
       timestamp: new Date().toISOString(),
-      error: msg,
+      error: 'Health check failed',
     });
   }
 }

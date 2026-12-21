@@ -165,6 +165,7 @@ export default function DocumentQAPanel({
         <textarea
           id="ve-qa-question-input"
           rows={2}
+          maxLength={2000}
           value={question}
           disabled={isComposerLocked}
           onChange={(event) => onQuestionChange(event.target.value)}

@@ -134,7 +134,7 @@ export async function confirmUpload(
   fileData?: string,
 ): Promise<DocumentMetadata> {
   const response = await safeFetch(
-    `${API_URL}/documents/${documentId}/confirm`,
+    `${API_URL}/documents/${encodeURIComponent(documentId)}/confirm`,
     {
       method: 'POST',
       headers: {
@@ -167,7 +167,7 @@ export async function listDocuments(token: string): Promise<DocumentMetadata[]> 
 }
 
 export async function getDocument(token: string, documentId: string): Promise<DocumentMetadata> {
-  const response = await safeFetch(`${API_URL}/documents/${documentId}`, {
+  const response = await safeFetch(`${API_URL}/documents/${encodeURIComponent(documentId)}`, {
     headers: { Authorization: `Bearer ${token}` },
   });
 
@@ -181,11 +181,31 @@ export async function getDocument(token: string, documentId: string): Promise<Do
 
 export type UploadProgressCallback = (loaded: number, total: number) => void;
 
+function isSafeSignedUploadUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol === 'https:') return true;
+    if (
+      parsed.protocol === 'http:' &&
+      (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1')
+    ) {
+      return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
 export function uploadToStorage(
   signedUrl: string,
   file: File,
   onProgress?: UploadProgressCallback,
 ): Promise<void> {
+  if (!isSafeSignedUploadUrl(signedUrl)) {
+    return Promise.reject(new Error('Refusing upload to an invalid storage URL'));
+  }
+
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open('PUT', signedUrl, true);
@@ -212,7 +232,7 @@ export function uploadToStorage(
 
 export async function analyzeDocument(token: string, documentId: string) {
   const response = await safeFetch(
-    `${API_URL}/documents/${documentId}/analyze`,
+    `${API_URL}/documents/${encodeURIComponent(documentId)}/analyze`,
     {
       method: 'POST',
       headers: { Authorization: `Bearer ${token}` },
@@ -224,7 +244,9 @@ export async function analyzeDocument(token: string, documentId: string) {
 }
 
 export async function getAnalysis(token: string, documentId: string) {
-  const response = await safeFetch(`${API_URL}/documents/${documentId}/analysis`, {
+  const response = await safeFetch(
+    `${API_URL}/documents/${encodeURIComponent(documentId)}/analysis`,
+    {
     headers: { Authorization: `Bearer ${token}` },
   });
 
@@ -233,7 +255,7 @@ export async function getAnalysis(token: string, documentId: string) {
 
 export async function askQuestion(token: string, documentId: string, question: string) {
   const response = await safeFetch(
-    `${API_URL}/documents/${documentId}/qa`,
+    `${API_URL}/documents/${encodeURIComponent(documentId)}/qa`,
     {
       method: 'POST',
       headers: {
@@ -249,7 +271,7 @@ export async function askQuestion(token: string, documentId: string, question: s
 }
 
 export async function getQASessions(token: string, documentId: string) {
-  const response = await safeFetch(`${API_URL}/documents/${documentId}/qa`, {
+  const response = await safeFetch(`${API_URL}/documents/${encodeURIComponent(documentId)}/qa`, {
     headers: { Authorization: `Bearer ${token}` },
   });
 
@@ -288,7 +310,7 @@ export async function explainClause(
   originalText?: string,
 ) {
   const response = await safeFetch(
-    `${API_URL}/documents/${documentId}/explain-clause`,
+    `${API_URL}/documents/${encodeURIComponent(documentId)}/explain-clause`,
     {
       method: 'POST',
       headers: {
@@ -304,7 +326,7 @@ export async function explainClause(
 }
 
 export async function deleteDocument(token: string, documentId: string): Promise<void> {
-  const response = await safeFetch(`${API_URL}/documents/${documentId}`, {
+  const response = await safeFetch(`${API_URL}/documents/${encodeURIComponent(documentId)}`, {
     method: 'DELETE',
     headers: { Authorization: `Bearer ${token}` },
   });

@@ -16,7 +16,9 @@ export async function authenticateToken(
 ): Promise<void> {
   try {
     const authHeader = req.headers['authorization'];
-    const token = authHeader && authHeader.split(' ')[1];
+    const bearerMatch =
+      typeof authHeader === 'string' ? authHeader.match(/^Bearer\s+(\S+)$/i) : null;
+    const token = bearerMatch ? bearerMatch[1] : undefined;
 
     if (!token) {
       res.status(401).json({ error: 'Access token required' });
@@ -25,7 +27,11 @@ export async function authenticateToken(
 
     // Support mock tokens strictly during test environment if explicitly set
     if (process.env.NODE_ENV === 'test' && token.startsWith('mock-token-')) {
-      const mockUid = token.replace('mock-token-', '');
+      const mockUid = token.slice('mock-token-'.length).trim();
+      if (!mockUid) {
+        res.status(401).json({ error: 'Invalid or expired token' });
+        return;
+      }
       req.user = {
         uid: mockUid,
         email: `${mockUid}@example.com`,
