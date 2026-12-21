@@ -1,7 +1,12 @@
 import { getFirestoreDb } from '../config/firebase';
 import { env } from '../config/env';
 import { formatSafeError, logger } from '../utils/logging';
-import { DocumentMetadata } from '../types';
+import {
+  DocumentMetadata,
+  AnalysisDocumentRecord,
+  QASessionRecord,
+  ComparisonRecord,
+} from '../types';
 
 export interface ExtendedDocumentMetadata extends DocumentMetadata {
   storagePath?: string;
@@ -52,7 +57,7 @@ export interface MinimalBatchLike {
 
 export interface MinimalDocSnapshotLike {
   ref: { path: string };
-  data(): Record<string, any>;
+  data(): Record<string, unknown>;
 }
 
 export interface MinimalQuerySnapshotLike {
@@ -307,17 +312,17 @@ export class FirestoreService {
         const db = this.getProductionDatabaseOrThrow('getDocument');
         const doc = await db.collection('documents').doc(id).get();
         if (doc.exists) {
-          const data = doc.data() as Record<string, any>;
+          const data = doc.data() as Record<string, unknown>;
           const record: ExtendedDocumentMetadata = {
-            ...data,
-            id: data.id || doc.id,
-            userId: data.userId,
-            filename: data.filename,
-            contentType: data.contentType,
-            size: data.size,
-            processingStatus: data.processingStatus,
-            uploadDate: new Date(data.uploadDate),
-            updatedAt: data.updatedAt ? new Date(data.updatedAt) : undefined,
+            ...(data as unknown as ExtendedDocumentMetadata),
+            id: typeof data.id === 'string' ? data.id : doc.id,
+            userId: String(data.userId || ''),
+            filename: String(data.filename || ''),
+            contentType: String(data.contentType || ''),
+            size: Number(data.size || 0),
+            processingStatus: data.processingStatus as ExtendedDocumentMetadata['processingStatus'],
+            uploadDate: new Date(String(data.uploadDate)),
+            updatedAt: data.updatedAt ? new Date(String(data.updatedAt)) : undefined,
           };
           if (!this.isProductionRuntime() && !record.extractedText && this.inMemoryStore.has(id)) {
             record.extractedText = this.inMemoryStore.get(id)?.extractedText;
@@ -374,8 +379,8 @@ export class FirestoreService {
             contentType: data.contentType,
             size: data.size,
             processingStatus: data.processingStatus,
-            uploadDate: new Date(data.uploadDate),
-            updatedAt: data.updatedAt ? new Date(data.updatedAt) : undefined,
+            uploadDate: new Date(String(data.uploadDate)),
+            updatedAt: data.updatedAt ? new Date(String(data.updatedAt)) : undefined,
           } as ExtendedDocumentMetadata;
         });
         return docs.sort((a, b) => b.uploadDate.getTime() - a.uploadDate.getTime());
@@ -431,8 +436,6 @@ export class FirestoreService {
     if (this.isFirestoreAvailable() || this.isProductionRuntime()) {
       try {
         const db = this.getProductionDatabaseOrThrow('deleteDocument');
-        await db.collection('documents').doc(id).delete();
-
         const batchDb = db as unknown as { batch(): MinimalBatchLike };
         const [analysesRes, qaRes, cmp1Res, cmp2Res] = await Promise.all([
           deleteQueryInBatches(
@@ -460,14 +463,22 @@ export class FirestoreService {
         ]);
 
         if (analysesRes.capped || qaRes.capped || cmp1Res.capped || cmp2Res.capped) {
-          logger.warn('Cascade delete reached batch safety cap; remaining records may exist', {
-            documentId: id,
-            analysesRes,
-            qaRes,
-            cmp1Res,
-            cmp2Res,
-          });
+          logger.warn(
+            'Cascade delete reached batch safety cap; preserving document metadata for retry',
+            {
+              documentId: id,
+              analysesRes,
+              qaRes,
+              cmp1Res,
+              cmp2Res,
+            },
+          );
+          throw new Error(
+            'partial_delete_incomplete: Related records exceed the single-request deletion batch limit; retry deletion to complete cleanup.',
+          );
         }
+
+        await db.collection('documents').doc(id).delete();
 
         logger.info('Document metadata deleted from Firestore', {
           documentId: id,
@@ -476,6 +487,10 @@ export class FirestoreService {
           deletedComparisons: cmp1Res.deletedCount + cmp2Res.deletedCount,
         });
       } catch (error) {
+        const msg = error instanceof Error ? error.message : String(error);
+        if (msg.includes('partial_delete_incomplete')) {
+          throw error;
+        }
         logger.warn('Firestore delete document failed', {
           documentId: id,
           error: formatSafeError(error),
@@ -487,12 +502,12 @@ export class FirestoreService {
     }
   }
 
-  private analysisStore: Map<string, any> = new Map();
+  private analysisStore: Map<string, AnalysisDocumentRecord> = new Map();
 
   /**
    * Stores an analysis record in `analyses` collection.
    */
-  async createAnalysis(record: any): Promise<void> {
+  async createAnalysis(record: AnalysisDocumentRecord): Promise<void> {
     if (!this.isProductionRuntime()) {
       this.analysisStore.set(record.id, record);
       // Also associate with in-memory document record if present
@@ -509,9 +524,11 @@ export class FirestoreService {
       try {
         const db = this.getProductionDatabaseOrThrow('createAnalysis');
         const firestoreRecord = sanitizeDocumentForFirestore({
-          ...record,
+          ...(record as unknown as Record<string, unknown>),
           timestamp:
-            record.timestamp instanceof Date ? record.timestamp.toISOString() : record.timestamp,
+            (record.timestamp as unknown) instanceof Date
+              ? (record.timestamp as unknown as Date).toISOString()
+              : record.timestamp,
         });
         await db.collection('analyses').doc(record.id).set(firestoreRecord);
         logger.info('Analysis record saved to Firestore', {
@@ -534,7 +551,7 @@ export class FirestoreService {
   /**
    * Retrieves the latest analysis record by document ID.
    */
-  async getAnalysisByDocumentId(documentId: string): Promise<any | null> {
+  async getAnalysisByDocumentId(documentId: string): Promise<AnalysisDocumentRecord | null> {
     if (this.isFirestoreAvailable() || this.isProductionRuntime()) {
       try {
         const db = this.getProductionDatabaseOrThrow('getAnalysisByDocumentId');
@@ -553,7 +570,7 @@ export class FirestoreService {
         }
 
         if (snapshots.length > 0) {
-          const matches = snapshots.map((d) => d.data());
+          const matches = snapshots.map((d) => d.data() as unknown as AnalysisDocumentRecord);
           matches.sort(
             (a, b) =>
               new Date(b.timestamp || 0).getTime() - new Date(a.timestamp || 0).getTime(),
@@ -578,7 +595,7 @@ export class FirestoreService {
       return null;
     }
 
-    const inMemoryMatches: any[] = [];
+    const inMemoryMatches: AnalysisDocumentRecord[] = [];
     for (const record of this.analysisStore.values()) {
       if (record.documentId === documentId) {
         inMemoryMatches.push(record);
@@ -590,13 +607,13 @@ export class FirestoreService {
     return inMemoryMatches[0] || null;
   }
 
-  private qaStore: Map<string, any> = new Map();
-  private comparisonStore: Map<string, any> = new Map();
+  private qaStore: Map<string, QASessionRecord> = new Map();
+  private comparisonStore: Map<string, ComparisonRecord> = new Map();
 
   /**
    * Stores a Q&A session record in `qa_sessions` collection.
    */
-  async saveQASession(record: any): Promise<void> {
+  async saveQASession(record: QASessionRecord): Promise<void> {
     if (!this.isProductionRuntime()) {
       this.qaStore.set(record.id, record);
     }
@@ -605,9 +622,11 @@ export class FirestoreService {
       try {
         const db = this.getProductionDatabaseOrThrow('saveQASession');
         const firestoreRecord = sanitizeDocumentForFirestore({
-          ...record,
+          ...(record as unknown as Record<string, unknown>),
           timestamp:
-            record.timestamp instanceof Date ? record.timestamp.toISOString() : record.timestamp,
+            (record.timestamp as unknown) instanceof Date
+              ? (record.timestamp as unknown as Date).toISOString()
+              : record.timestamp,
         });
         await db.collection('qa_sessions').doc(record.id).set(firestoreRecord);
         logger.info('Q&A session record saved to Firestore', {
@@ -631,7 +650,10 @@ export class FirestoreService {
   /**
    * Retrieves Q&A history records for a specific document and user.
    */
-  async getQASessionsByDocumentId(documentId: string, userId: string): Promise<any[]> {
+  async getQASessionsByDocumentId(
+    documentId: string,
+    userId: string,
+  ): Promise<QASessionRecord[]> {
     if (this.isFirestoreAvailable() || this.isProductionRuntime()) {
       try {
         const db = this.getProductionDatabaseOrThrow('getQASessionsByDocumentId');
@@ -651,7 +673,9 @@ export class FirestoreService {
           });
         }
 
-        const results: any[] = snapshots.map((doc) => doc.data());
+        const results: QASessionRecord[] = snapshots.map(
+          (doc) => doc.data() as unknown as QASessionRecord,
+        );
         return results.sort(
           (a, b) => new Date(b.timestamp || 0).getTime() - new Date(a.timestamp || 0).getTime(),
         );
@@ -671,7 +695,7 @@ export class FirestoreService {
       return [];
     }
 
-    const results: any[] = [];
+    const results: QASessionRecord[] = [];
     for (const record of this.qaStore.values()) {
       if (record.documentId === documentId && record.userId === userId) {
         results.push(record);
@@ -685,7 +709,7 @@ export class FirestoreService {
   /**
    * Stores a comparison record in `comparisons` collection.
    */
-  async saveComparison(record: any): Promise<void> {
+  async saveComparison(record: ComparisonRecord): Promise<void> {
     if (!this.isProductionRuntime()) {
       this.comparisonStore.set(record.id, record);
     }
@@ -694,9 +718,11 @@ export class FirestoreService {
       try {
         const db = this.getProductionDatabaseOrThrow('saveComparison');
         const firestoreRecord = sanitizeDocumentForFirestore({
-          ...record,
+          ...(record as unknown as Record<string, unknown>),
           timestamp:
-            record.timestamp instanceof Date ? record.timestamp.toISOString() : record.timestamp,
+            (record.timestamp as unknown) instanceof Date
+              ? (record.timestamp as unknown as Date).toISOString()
+              : record.timestamp,
         });
         await db.collection('comparisons').doc(record.id).set(firestoreRecord);
         logger.info('Comparison record saved to Firestore', {
@@ -721,7 +747,7 @@ export class FirestoreService {
   /**
    * Lists comparison history records for a user.
    */
-  async getComparisonsByUserId(userId: string): Promise<any[]> {
+  async getComparisonsByUserId(userId: string): Promise<ComparisonRecord[]> {
     if (this.isFirestoreAvailable() || this.isProductionRuntime()) {
       try {
         const db = this.getProductionDatabaseOrThrow('getComparisonsByUserId');
@@ -739,7 +765,9 @@ export class FirestoreService {
           });
         }
 
-        const results: any[] = snapshots.map((doc) => doc.data());
+        const results: ComparisonRecord[] = snapshots.map(
+          (doc) => doc.data() as unknown as ComparisonRecord,
+        );
         return results.sort(
           (a, b) => new Date(b.timestamp || 0).getTime() - new Date(a.timestamp || 0).getTime(),
         );
@@ -758,7 +786,7 @@ export class FirestoreService {
       return [];
     }
 
-    const results: any[] = [];
+    const results: ComparisonRecord[] = [];
     for (const record of this.comparisonStore.values()) {
       if (record.userId === userId) {
         results.push(record);
@@ -772,13 +800,13 @@ export class FirestoreService {
   /**
    * Retrieves a single comparison record by ID with user ownership check.
    */
-  async getComparisonById(id: string, userId: string): Promise<any | null> {
+  async getComparisonById(id: string, userId: string): Promise<ComparisonRecord | null> {
     if (this.isFirestoreAvailable() || this.isProductionRuntime()) {
       try {
         const db = this.getProductionDatabaseOrThrow('getComparisonById');
         const doc = await db.collection('comparisons').doc(id).get();
         if (doc.exists) {
-          const data = doc.data();
+          const data = doc.data() as unknown as ComparisonRecord | undefined;
           if (data && data.userId === userId) {
             return data;
           }

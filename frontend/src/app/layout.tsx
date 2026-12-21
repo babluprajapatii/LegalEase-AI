@@ -1,7 +1,45 @@
+import localFont from 'next/font/local';
 import '../styles/global.css';
 import '../styles/verdant-editorial.css';
 import { AuthProvider } from '../lib/auth-context';
 import AppShell from '../components/AppShell';
+
+const inter = localFont({
+  src: './fonts/inter-latin.woff2',
+  weight: '400 700',
+  style: 'normal',
+  display: 'swap',
+  variable: '--font-inter',
+  adjustFontFallback: 'Arial',
+});
+
+const playfairDisplay = localFont({
+  src: './fonts/playfair-display-700-latin.woff2',
+  weight: '700',
+  style: 'normal',
+  display: 'swap',
+  variable: '--font-playfair-display',
+  adjustFontFallback: 'Times New Roman',
+});
+
+const sourceSerif4 = localFont({
+  src: [
+    { path: './fonts/source-serif-4-latin.woff2', weight: '400', style: 'normal' },
+    { path: './fonts/source-serif-4-italic-latin.woff2', weight: '400', style: 'italic' },
+  ],
+  display: 'swap',
+  variable: '--font-source-serif-4',
+  adjustFontFallback: 'Times New Roman',
+});
+
+const jetbrainsMono = localFont({
+  src: './fonts/jetbrains-mono-500-latin.woff2',
+  weight: '500',
+  style: 'normal',
+  display: 'swap',
+  variable: '--font-jetbrains-mono',
+  adjustFontFallback: false,
+});
 
 export const metadata = {
   title: 'LegalEase-AI — AI-Powered Legal Document Assistant',
@@ -16,15 +54,10 @@ export const metadata = {
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
+  const fontVars = `${inter.variable} ${playfairDisplay.variable} ${sourceSerif4.variable} ${jetbrainsMono.variable}`;
   return (
-    <html lang="en">
+    <html lang="en" className={fontVars}>
       <head>
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
-        <link
-          href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@500&family=Playfair+Display:wght@700&family=Source+Serif+4:ital,wght@0,400;1,400&display=swap"
-          rel="stylesheet"
-        />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
       </head>
       <body>

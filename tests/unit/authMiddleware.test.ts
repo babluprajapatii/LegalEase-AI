@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import type { Response } from 'express';
 import {
   authenticateToken,
   requireOwnership,
@@ -9,18 +10,18 @@ import {
 test('Auth Middleware - returns 401 when Authorization header is missing', async () => {
   const req = { headers: {} } as AuthenticatedRequest;
   let statusSent = 0;
-  let responseData: any = null;
+  let responseData: { error?: string } | null = null;
 
   const res = {
     status(code: number) {
       statusSent = code;
       return this;
     },
-    json(data: any) {
+    json(data: { error?: string }) {
       responseData = data;
       return this;
     },
-  } as any;
+  } as unknown as Response;
 
   let nextCalled = false;
   await authenticateToken(req, res, () => {
@@ -38,7 +39,7 @@ test('Auth Middleware - sets req.user for mock test token in test environment', 
     headers: { authorization: 'Bearer mock-token-user-abc' },
   } as AuthenticatedRequest;
 
-  const res = {} as any;
+  const res = {} as Response;
   let nextCalled = false;
 
   await authenticateToken(req, res, () => {
@@ -57,18 +58,18 @@ test('Ownership Check - blocks access when resource user ID does not match authe
   } as unknown as AuthenticatedRequest;
 
   let statusSent = 0;
-  let responseData: any = null;
+  let responseData: { error?: string } | null = null;
 
   const res = {
     status(code: number) {
       statusSent = code;
       return this;
     },
-    json(data: any) {
+    json(data: { error?: string }) {
       responseData = data;
       return this;
     },
-  } as any;
+  } as unknown as Response;
 
   let nextCalled = false;
   requireOwnership(req, res, () => {
@@ -86,7 +87,7 @@ test('Ownership Check - permits access when resource user ID matches authenticat
     params: { userId: 'user_123' },
   } as unknown as AuthenticatedRequest;
 
-  const res = {} as any;
+  const res = {} as Response;
   let nextCalled = false;
 
   requireOwnership(req, res, () => {

@@ -28,8 +28,8 @@ const connectSources = [
 const contentSecurityPolicy = [
   "default-src 'self'",
   `script-src 'self' 'unsafe-inline'${!isProduction ? " 'unsafe-eval'" : ''} https://apis.google.com https://accounts.google.com`,
-  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-  "font-src 'self' https://fonts.gstatic.com data:",
+  "style-src 'self' 'unsafe-inline'",
+  "font-src 'self' data:",
   "img-src 'self' data: blob: https://lh3.googleusercontent.com https://*.googleusercontent.com",
   `connect-src ${Array.from(new Set(connectSources)).join(' ')}`,
   "frame-src 'self' https://*.firebaseapp.com https://accounts.google.com",

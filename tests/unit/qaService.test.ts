@@ -76,7 +76,22 @@ test('qaService - grounded fallback parser generates valid schema response', () 
     'Section 5. Termination. Either party may terminate this agreement with 30 days written notice.';
 
   // Directly exercise grounded fallback generator
-  const fallback = (aiService as any).generateGroundedQAFallback(
+  const fallback = (
+    aiService as unknown as {
+      generateGroundedQAFallback(
+        docText: string,
+        question: string,
+        title: string,
+        chunks: Array<{ text: string; section: string; page: number }>,
+      ): {
+        answer: string;
+        confidence: string;
+        isNotPresent: boolean;
+        sources: Array<{ text: string; section?: string; page?: number }>;
+        disclaimer: string;
+      };
+    }
+  ).generateGroundedQAFallback(
     docText,
     'How can parties terminate?',
     'agreement.pdf',

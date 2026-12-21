@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { AttentionBadge } from './AttentionBadge';
 import { IconDocScanner, IconPause, IconPlay } from './VerdantIcons';
 
@@ -57,6 +57,35 @@ export function HeroPaperStoryboard() {
   const [activeStep, setActiveStep] = useState<number>(6);
   const [isPlaying, setIsPlaying] = useState<boolean>(true);
   const [reducedMotion, setReducedMotion] = useState<boolean>(false);
+  const [isPageVisible, setIsPageVisible] = useState<boolean>(true);
+  const [isInViewport, setIsInViewport] = useState<boolean>(true);
+  const stageRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const handleVisibility = () => {
+      setIsPageVisible(!document.hidden);
+    };
+    handleVisibility();
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => document.removeEventListener('visibilitychange', handleVisibility);
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !('IntersectionObserver' in window)) return;
+    const node = stageRef.current;
+    if (!node) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]) {
+          setIsInViewport(entries[0].isIntersecting);
+        }
+      },
+      { threshold: 0.05 },
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
 
   useEffect(() => {
     if (typeof window === 'undefined' || !window.matchMedia) return;
@@ -76,7 +105,7 @@ export function HeroPaperStoryboard() {
   }, []);
 
   useEffect(() => {
-    if (!isPlaying || reducedMotion) return;
+    if (!isPlaying || reducedMotion || !isPageVisible || !isInViewport) return;
 
     const currentMeta =
       STORYBOARD_STEPS.find((item) => item.step === activeStep) ?? STORYBOARD_STEPS[5];
@@ -91,7 +120,7 @@ export function HeroPaperStoryboard() {
     }, currentMeta.durationMs);
 
     return () => window.clearTimeout(timerId);
-  }, [activeStep, isPlaying, reducedMotion]);
+  }, [activeStep, isPlaying, reducedMotion, isPageVisible, isInViewport]);
 
   const handleSelectStep = (step: number) => {
     setIsPlaying(false);
@@ -121,6 +150,7 @@ export function HeroPaperStoryboard() {
   return (
     <div className="ve-hero-visual">
       <div
+        ref={stageRef}
         className="ve-hero-stage"
         aria-label="Illustrative document comprehension demonstration"
       >

@@ -1,6 +1,12 @@
 'use client';
 
 import { API_URL, type DocumentMetadata, type ApiResponse } from './api';
+import type {
+  AnalysisDocumentRecord,
+  ComparisonRecord,
+  ExplainClauseOutput,
+  QASessionRecord,
+} from '../../../shared/types';
 
 const DEFAULT_FETCH_TIMEOUT_MS = 45_000;
 const LONG_FETCH_TIMEOUT_MS = 75_000;
@@ -246,7 +252,7 @@ export async function analyzeDocument(token: string, documentId: string) {
     LONG_FETCH_TIMEOUT_MS,
   );
 
-  return handleResponse<any>(response, 'Analysis failed');
+  return handleResponse<ApiResponse<AnalysisDocumentRecord>>(response, 'Analysis failed');
 }
 
 export async function getAnalysis(token: string, documentId: string) {
@@ -256,7 +262,7 @@ export async function getAnalysis(token: string, documentId: string) {
     headers: { Authorization: `Bearer ${token}` },
   });
 
-  return handleResponse<any>(response, 'Could not fetch analysis');
+  return handleResponse<ApiResponse<AnalysisDocumentRecord>>(response, 'Could not fetch analysis');
 }
 
 export async function askQuestion(token: string, documentId: string, question: string) {
@@ -273,7 +279,7 @@ export async function askQuestion(token: string, documentId: string, question: s
     LONG_FETCH_TIMEOUT_MS,
   );
 
-  return handleResponse<any>(response, 'Q&A request failed');
+  return handleResponse<ApiResponse<QASessionRecord>>(response, 'Q&A request failed');
 }
 
 export async function getQASessions(token: string, documentId: string) {
@@ -281,7 +287,7 @@ export async function getQASessions(token: string, documentId: string) {
     headers: { Authorization: `Bearer ${token}` },
   });
 
-  return handleResponse<any>(response, 'Could not fetch Q&A history');
+  return handleResponse<ApiResponse<QASessionRecord[]>>(response, 'Could not fetch Q&A history');
 }
 
 export async function compareDocuments(token: string, documentId1: string, documentId2: string) {
@@ -298,7 +304,7 @@ export async function compareDocuments(token: string, documentId1: string, docum
     LONG_FETCH_TIMEOUT_MS,
   );
 
-  return handleResponse<any>(response, 'Document comparison failed');
+  return handleResponse<ApiResponse<ComparisonRecord>>(response, 'Document comparison failed');
 }
 
 export async function getComparisons(token: string) {
@@ -306,7 +312,7 @@ export async function getComparisons(token: string) {
     headers: { Authorization: `Bearer ${token}` },
   });
 
-  return handleResponse<any>(response, 'Could not fetch comparisons');
+  return handleResponse<ApiResponse<ComparisonRecord[]>>(response, 'Could not fetch comparisons');
 }
 
 export async function explainClause(
@@ -328,7 +334,7 @@ export async function explainClause(
     LONG_FETCH_TIMEOUT_MS,
   );
 
-  return handleResponse<any>(response, 'Could not explain clause');
+  return handleResponse<ApiResponse<ExplainClauseOutput>>(response, 'Could not explain clause');
 }
 
 export async function deleteDocument(token: string, documentId: string): Promise<void> {
@@ -337,5 +343,5 @@ export async function deleteDocument(token: string, documentId: string): Promise
     headers: { Authorization: `Bearer ${token}` },
   });
 
-  await handleResponse<any>(response, 'Could not delete document');
+  await handleResponse<ApiResponse<{ id: string }>>(response, 'Could not delete document');
 }

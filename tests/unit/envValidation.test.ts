@@ -37,7 +37,7 @@ test('envValidation - throws descriptive error when invalid environment variable
     () => {
       validateEnv(sampleEnv);
     },
-    (err: any) => {
+    (err: unknown) => {
       return err instanceof Error && err.message.includes('Invalid environment variables');
     },
   );

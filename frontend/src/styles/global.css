@@ -1,5 +1,3 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
-
 :root {
   /* Color System — design.md §4 */
   --color-primary: #1e3a5f;
@@ -65,6 +63,7 @@
 html,
 body {
   font-family:
+    var(--font-inter),
     'Inter',
     system-ui,
     -apple-system,
@@ -154,7 +153,7 @@ h4 {
   text-transform: uppercase;
 }
 .t-mono {
-  font-family: var(--font-mono, 'JetBrains Mono', monospace);
+  font-family: var(--font-jetbrains-mono), var(--font-mono, 'JetBrains Mono', monospace);
 }
 .t-doc {
   font-size: 16px;
@@ -366,7 +365,10 @@ textarea:focus-visible {
   font-size: 14px;
   font-weight: 500;
   border-left: 3px solid transparent;
-  transition: all 0.15s ease;
+  transition:
+    color 0.15s ease,
+    background-color 0.15s ease,
+    border-color 0.15s ease;
 }
 
 .sidebar-nav-item:hover {
@@ -510,7 +512,10 @@ textarea:focus-visible {
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
-  transition: all 0.15s ease;
+  transition:
+    color 0.15s ease,
+    background-color 0.15s ease,
+    border-color 0.15s ease;
 }
 
 .btn-secondary:hover:not(:disabled) {
@@ -729,7 +734,9 @@ textarea:focus-visible {
   align-items: center;
   gap: var(--space-4);
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
   text-decoration: none;
   color: inherit;
 }
@@ -956,7 +963,9 @@ textarea:focus-visible {
   display: flex;
   align-items: center;
   gap: var(--space-1);
-  transition: all 0.15s ease;
+  transition:
+    color 0.15s ease,
+    border-color 0.15s ease;
 }
 
 .view-btn:hover {
@@ -1021,7 +1030,9 @@ textarea:focus-visible {
   text-align: center;
   background: var(--color-surface);
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition:
+    background-color 0.2s ease,
+    border-color 0.2s ease;
   margin-bottom: var(--space-6);
 }
 
@@ -1088,7 +1099,9 @@ textarea:focus-visible {
   font-weight: 600;
   color: var(--color-text-primary);
   margin-bottom: var(--space-6);
-  transition: all 0.15s ease;
+  transition:
+    color 0.15s ease,
+    border-color 0.15s ease;
 }
 
 .sample-btn:hover {

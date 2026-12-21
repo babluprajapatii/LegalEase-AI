@@ -144,7 +144,7 @@ export const onAuthStateChangedListener = (callback: (user: User | null) => void
   const currentAuth = getFirebaseAuth();
   if (!currentAuth) {
     callback(null);
-    return () => {};
+    return () => undefined;
   }
   return onAuthStateChanged(currentAuth, callback);
 };
@@ -153,7 +153,7 @@ export const onIdTokenChangedListener = (callback: (user: User | null) => void) 
   const currentAuth = getFirebaseAuth();
   if (!currentAuth) {
     callback(null);
-    return () => {};
+    return () => undefined;
   }
   return onIdTokenChanged(currentAuth, callback);
 };

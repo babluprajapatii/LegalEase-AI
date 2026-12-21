@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import winston from 'winston';
+import type { Response } from 'express';
 import { getGCSBucket } from '../../backend/src/config/storage';
 import { DocumentService } from '../../backend/src/services/documentService';
 import { StorageService } from '../../backend/src/services/storageService';
@@ -13,8 +13,9 @@ import {
   type MinimalDocSnapshotLike,
   type MinimalQueryLike,
 } from '../../backend/src/services/firestoreService';
-import { createLoggerForEnv, redactSensitiveString } from '../../backend/src/utils/logging';
+import winston from 'winston';
 import { authenticateToken, type AuthenticatedRequest } from '../../backend/src/middleware/auth';
+import { createLoggerForEnv, redactSensitiveString } from '../../backend/src/utils/logging';
 import { ProcessingStatus, AnalysisStatus } from '../../shared/types';
 import AnalysisReportView from '../../frontend/src/components/verdant/AnalysisReportView';
 import {
@@ -450,10 +451,37 @@ test('Phase 13C - Firestore batch deletion and pagination eliminate cap orphans 
   assert.equal(delRes.capped, false);
   assert.equal(batchCommits, 3);
   assert.equal(records.length, 0);
+
+  // 3. Capped guard returns capped: true without falsely claiming complete deletion
+  const largeRecords: MinimalDocSnapshotLike[] = Array.from({ length: 150 }, (_, i) => ({
+    ref: { path: `analyses/an_${i}` },
+    data: () => ({ id: `an_${i}` }),
+  }));
+  const cappedDb = {
+    batch() {
+      const pending: string[] = [];
+      return {
+        delete(ref: unknown) {
+          pending.push((ref as { path: string }).path);
+        },
+        async commit() {
+          for (const p of pending) {
+            const idx = largeRecords.findIndex((r) => r.ref.path === p);
+            if (idx >= 0) largeRecords.splice(idx, 1);
+          }
+        },
+      };
+    },
+  };
+  const cappedRes = await deleteQueryInBatches(cappedDb, makeQuery(largeRecords), 50, 2);
+  assert.equal(cappedRes.deletedCount, 100);
+  assert.equal(cappedRes.capped, true);
+  assert.equal(largeRecords.length, 50);
 });
 
 test('Phase 13C - Auth middleware rejects empty mock tokens and non-Bearer headers', async () => {
   process.env.NODE_ENV = 'test';
+  const noop = () => undefined;
   for (const header of ['Basic abc', 'Bearer ', 'Bearer mock-token-   ', '']) {
     let status = 0;
     let called = false;
@@ -466,13 +494,14 @@ test('Phase 13C - Auth middleware rejects empty mock tokens and non-Bearer heade
       json() {
         return this;
       },
-    } as any;
+    } as unknown as Response;
     await authenticateToken(req, res, () => {
       called = true;
     });
     assert.equal(called, false);
     assert.equal(status, 401);
   }
+  void noop;
 });
 
 test('Phase 13C - Frontend AI components render providerStatus, partialAnalysis, citationVerified, and unverified pages honestly', () => {
@@ -511,6 +540,7 @@ test('Phase 13C - Frontend AI components render providerStatus, partialAnalysis,
     },
   };
 
+  const noop = () => undefined;
   const reportHtml = renderToStaticMarkup(
     React.createElement(AnalysisReportView, {
       documentId: 'doc_1',
@@ -522,29 +552,29 @@ test('Phase 13C - Frontend AI components render providerStatus, partialAnalysis,
       error: null,
       actionError: null,
       activeTab: 'clauses',
-      onTabChange: () => {},
-      onRetryFetch: () => {},
-      onReanalyze: () => {},
-      onDismissActionError: () => {},
+      onTabChange: noop,
+      onRetryFetch: noop,
+      onReanalyze: noop,
+      onDismissActionError: noop,
       copyState: 'idle',
-      onCopyReviewBrief: () => {},
-      onExportPrint: () => {},
+      onCopyReviewBrief: noop,
+      onExportPrint: noop,
       question: '',
       askingQA: false,
       qaError: null,
-      onQuestionChange: () => {},
-      onAskQuestion: () => {},
-      onSelectSuggestedQuestion: () => {},
+      onQuestionChange: noop,
+      onAskQuestion: noop,
+      onSelectSuggestedQuestion: noop,
       sourceCitation: null,
-      onOpenSource: () => {},
-      onCloseSource: () => {},
+      onOpenSource: noop,
+      onCloseSource: noop,
       explainTarget: null,
       explainingLoading: false,
       explainError: null,
       explanation: null,
-      onExplainClause: () => {},
-      onRetryExplain: () => {},
-      onCloseExplain: () => {},
+      onExplainClause: noop,
+      onRetryExplain: noop,
+      onCloseExplain: noop,
     }),
   );
   assert.ok(reportHtml.includes('provider status: quota_exceeded'));
@@ -570,8 +600,8 @@ test('Phase 13C - Frontend AI components render providerStatus, partialAnalysis,
         providerStatus: 'timeout',
         disclaimer: 'Not legal advice.',
       },
-      onRetry: () => {},
-      onClose: () => {},
+      onRetry: noop,
+      onClose: noop,
     }),
   );
   assert.ok(modalHtml.includes('Status: timeout'));
@@ -580,7 +610,7 @@ test('Phase 13C - Frontend AI components render providerStatus, partialAnalysis,
   const sourceNoPageHtml = renderToStaticMarkup(
     React.createElement(ReportSourceModal, {
       citation: { title: 'Clause', text: 'Verbatim excerpt.', excerpt: true },
-      onClose: () => {},
+      onClose: noop,
     }),
   );
   assert.ok(sourceNoPageHtml.includes('Page location unavailable'));
@@ -608,10 +638,10 @@ test('Phase 13C - Frontend AI components render providerStatus, partialAnalysis,
       question: '',
       askingQA: false,
       qaError: null,
-      onQuestionChange: () => {},
-      onAskQuestion: () => {},
-      onSelectSuggestedQuestion: () => {},
-      onOpenSource: () => {},
+      onQuestionChange: noop,
+      onAskQuestion: noop,
+      onSelectSuggestedQuestion: noop,
+      onOpenSource: noop,
     }),
   );
   assert.ok(qaHtml.includes('Status: not_configured'));
@@ -664,14 +694,14 @@ test('Phase 13C - Frontend AI components render providerStatus, partialAnalysis,
       comparisonsHistory: [],
       historyLoading: false,
       historyError: null,
-      onSelectDocA: () => {},
-      onSelectDocB: () => {},
-      onSwapDocs: () => {},
-      onRunComparison: () => {},
-      onRetryDocs: () => {},
-      onRetryComparison: () => {},
-      onRetryHistory: () => {},
-      onSelectHistoryItem: () => {},
+      onSelectDocA: noop,
+      onSelectDocB: noop,
+      onSwapDocs: noop,
+      onRunComparison: noop,
+      onRetryDocs: noop,
+      onRetryComparison: noop,
+      onRetryHistory: noop,
+      onSelectHistoryItem: noop,
     }),
   );
   assert.ok(compareHtml.includes('provider status: auth_failed'));
@@ -688,10 +718,10 @@ test('Phase 13C - Frontend AI components render providerStatus, partialAnalysis,
       completedItems: {},
       copiedFeedback: null,
       copyError: null,
-      onToggleItem: () => {},
-      onCopyChecklist: () => {},
-      onCopyQuestion: () => {},
-      onRetry: () => {},
+      onToggleItem: noop,
+      onCopyChecklist: noop,
+      onCopyQuestion: noop,
+      onRetry: noop,
     }),
   );
   assert.ok(nextStepsHtml.includes('provider status: quota_exceeded'));

@@ -11,7 +11,7 @@ test('accessibilityAndEdgeCases - rejects files exceeding 10 MB maximum size lim
     name: 'huge_document.pdf',
     size: MAX_FILE_SIZE_BYTES + 1024,
     type: 'application/pdf',
-  } as any;
+  } as unknown as File;
 
   const result = validateClientFile(hugeFile);
   assert.equal(result.valid, false);
@@ -23,7 +23,7 @@ test('accessibilityAndEdgeCases - rejects 0-byte empty files', () => {
     name: 'empty.txt',
     size: 0,
     type: 'text/plain',
-  } as any;
+  } as unknown as File;
 
   const result = validateClientFile(emptyFile);
   assert.equal(result.valid, false);
@@ -45,13 +45,13 @@ test('accessibilityAndEdgeCases - accepts valid PDF and DOCX files', () => {
     name: 'contract.pdf',
     size: 2 * 1024 * 1024,
     type: 'application/pdf',
-  } as any;
+  } as unknown as File;
 
   const docxFile = {
     name: 'agreement.docx',
     size: 1 * 1024 * 1024,
     type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-  } as any;
+  } as unknown as File;
 
   assert.equal(validateClientFile(pdfFile).valid, true);
   assert.equal(validateClientFile(docxFile).valid, true);

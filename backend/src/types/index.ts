@@ -29,7 +29,7 @@ export interface AnalysisResult {
   documentId: string;
   analysisType: AnalysisType;
   status: AnalysisStatus;
-  results?: any;
+  results?: unknown;
   processingTime?: number;
   createdAt: Date;
   completedAt?: Date;
@@ -114,7 +114,7 @@ export enum AnalysisStatus {
   FAILED = 'failed',
 }
 
-export interface ApiResponse<T = any> {
+export interface ApiResponse<T = unknown> {
   success: boolean;
   data?: T;
   error?: string;

@@ -14,7 +14,6 @@ export async function getSecret(secretName: string, fallbackEnvVar?: string): Pr
 
   try {
     // Dynamic require to keep secret manager SDK optional in local dev
-    // eslint-disable-next-line @typescript-eslint/no-var-requires
     const secretManager = require('@google-cloud/secret-manager');
     const client = new secretManager.SecretManagerServiceClient();
 

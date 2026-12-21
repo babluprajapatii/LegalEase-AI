@@ -52,6 +52,16 @@ function sendDocumentRouteError(
     res.status(400).json({ success: false, error: message });
     return;
   }
+  if (message.includes('partial_delete_incomplete')) {
+    logger.warn(logLabel, { ...context, error: safeErr });
+    res.status(503).json({
+      success: false,
+      error: 'partial_delete_incomplete',
+      message:
+        'Partial deletion incomplete: additional linked records remain. Please retry deletion.',
+    });
+    return;
+  }
   if (message.includes('database_unavailable')) {
     logger.error(logLabel, { ...context, error: safeErr });
     res.status(503).json({

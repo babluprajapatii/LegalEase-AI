@@ -1,24 +1,25 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { authenticateToken } from '../../backend/src/middleware/auth';
+import type { Response } from 'express';
+import { authenticateToken, type AuthenticatedRequest } from '../../backend/src/middleware/auth';
 import { sanitizeHtml, escapeHtml, sanitizePromptText } from '../../frontend/src/utils/sanitizer';
 import { validateClientFile } from '../../frontend/src/utils/clientUploadValidation';
 
 test('securityHardening - rejects unauthenticated requests with HTTP 401', async () => {
   let statusSet = 0;
-  let jsonResponse: any = null;
+  let jsonResponse: { error?: string } | null = null;
 
-  const mockReq: any = { headers: {} };
-  const mockRes: any = {
+  const mockReq = { headers: {} } as AuthenticatedRequest;
+  const mockRes = {
     status: (code: number) => {
       statusSet = code;
       return {
-        json: (data: any) => {
+        json: (data: { error?: string }) => {
           jsonResponse = data;
         },
       };
     },
-  };
+  } as unknown as Response;
   const mockNext = () => {
     assert.fail('next() should not be called when token is missing');
   };
@@ -27,7 +28,8 @@ test('securityHardening - rejects unauthenticated requests with HTTP 401', async
 
   assert.equal(statusSet, 401);
   assert.ok(
-    jsonResponse.error.includes('token required') || jsonResponse.error.includes('Access token'),
+    jsonResponse?.error?.includes('token required') ||
+      jsonResponse?.error?.includes('Access token'),
   );
 });
 
@@ -67,7 +69,7 @@ test('securityHardening - client-side validation rejects unsupported file extens
     name: 'malicious_script.exe',
     size: 2000,
     type: 'application/x-msdownload',
-  } as any;
+  } as unknown as File;
 
   const result = validateClientFile(fakeFile);
   assert.equal(result.valid, false);

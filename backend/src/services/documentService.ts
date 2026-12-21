@@ -1,12 +1,18 @@
 import { randomUUID as uuidv4 } from 'node:crypto';
 import { formatSafeError, logger } from '../utils/logging';
-import { DocumentMetadata, ProcessingStatus } from '../types';
+import {
+  DocumentMetadata,
+  ProcessingStatus,
+  AnalysisDocumentRecord,
+  ComparisonRecord,
+  ExplainClauseOutput,
+  QASessionRecord,
+} from '../types';
 import { SecurityValidationResult } from '../shared/types/document';
 import { StorageService } from './storageService';
 import { ExtractionService } from './extractionService';
 import { FirestoreService, ExtendedDocumentMetadata } from './firestoreService';
 import { AIService, aiService as sharedAiService } from './aiService';
-import { AnalysisDocumentRecord } from '../types';
 
 export class DocumentService {
   private storageService: StorageService;
@@ -524,7 +530,11 @@ export class DocumentService {
   /**
    * Phase 4: Grounded Q&A for a user document with ownership verification and persistence.
    */
-  async askDocumentQuestion(documentId: string, userId: string, question: string): Promise<any> {
+  async askDocumentQuestion(
+    documentId: string,
+    userId: string,
+    question: string,
+  ): Promise<QASessionRecord> {
     let doc = await this.getDocumentById(documentId, userId);
 
     if (!question || question.trim().length === 0) {
@@ -569,7 +579,7 @@ export class DocumentService {
   /**
    * Phase 4: Retrieve Q&A history for a document with ownership check.
    */
-  async getQASessions(documentId: string, userId: string): Promise<any[]> {
+  async getQASessions(documentId: string, userId: string): Promise<QASessionRecord[]> {
     await this.getDocumentById(documentId, userId);
     return await this.firestoreService.getQASessionsByDocumentId(documentId, userId);
   }
@@ -577,7 +587,11 @@ export class DocumentService {
   /**
    * Phase 4: Compare two documents with dual-document ownership authorization check.
    */
-  async compareDocuments(documentId1: string, documentId2: string, userId: string): Promise<any> {
+  async compareDocuments(
+    documentId1: string,
+    documentId2: string,
+    userId: string,
+  ): Promise<ComparisonRecord> {
     if (!documentId1 || !documentId2) {
       throw new Error('Both documentId1 and documentId2 are required for comparison');
     }
@@ -624,7 +638,7 @@ export class DocumentService {
   /**
    * Phase 4: Retrieve user comparison history.
    */
-  async getUserComparisons(userId: string): Promise<any[]> {
+  async getUserComparisons(userId: string): Promise<ComparisonRecord[]> {
     return await this.firestoreService.getComparisonsByUserId(userId);
   }
 
@@ -636,7 +650,7 @@ export class DocumentService {
     userId: string,
     clauseName: string,
     originalText?: string,
-  ): Promise<any> {
+  ): Promise<ExplainClauseOutput> {
     let doc = await this.getDocumentById(documentId, userId);
     if (!clauseName || clauseName.trim().length === 0) {
       throw new Error('clauseName is required');

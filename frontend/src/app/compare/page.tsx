@@ -93,11 +93,12 @@ function CompareContent() {
       setComparing(true);
       setError(null);
       const res = await compareDocuments(token, selectedDocA, selectedDocB);
-      if (res.data) {
-        setComparisonResult(res.data);
+      const record = res.data;
+      if (record) {
+        setComparisonResult(record);
         setComparisonsHistory((prev) => [
-          res.data,
-          ...prev.filter((item) => item.id !== res.data.id),
+          record,
+          ...prev.filter((item) => item.id !== record.id),
         ]);
       }
     } catch (err: unknown) {

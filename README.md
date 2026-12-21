@@ -18,8 +18,8 @@ Existing consumer tools either lack strict grounding (leading to dangerous AI ha
 
 1. **Grounded Legal Document Analysis**
    - Extracts plain-English executive summaries, risk levels (High, Medium, Low), key clauses, explicit obligations, and critical deadlines.
-   - Grounded strictly in the uploaded document context using Google Cloud Vertex AI (Gemini 1.5 Pro).
-   - Features an interactive **Grounding Citation Drawer** providing section numbers and exact page references.
+   - Grounded strictly in the uploaded document context using Google Cloud Vertex AI via `@google/genai` (model configured via `VERTEX_AI_MODEL`; deterministic rule-based fallback clearly labeled when unset or unavailable).
+   - Features an interactive **Source Evidence Modal** displaying extracted excerpts, section labels, and honest page-verification labels (`Unverified page N` / `Page location unavailable`).
 
 2. **Grounded Document Q&A**
    - Natural language Q&A interface grounded strictly in document text.
@@ -50,16 +50,16 @@ Existing consumer tools either lack strict grounding (leading to dangerous AI ha
 ## 🛠️ Architecture & Technology Stack
 
 ```
-[ Frontend: Next.js 15 + React 19 + TypeScript on Cloudflare Workers ]
+[ Frontend: Next.js 16.5.3 + React 19 + TypeScript on Cloudflare Workers (@opennextjs/cloudflare 1.21.1) ]
                       │
            (Firebase Google Auth ID Token)
                       ▼
-[ Backend: Express.js (Node.js 20+, Security Hardened) on Render ]
-    ├── Authentication: Firebase Admin SDK (ID Token Verification)
-    ├── Storage: Google Cloud Storage (User-scoped GCS Buckets)
-    ├── Database: Google Cloud Firestore (Document & Analysis Records)
-    ├── AI Orchestration: Google Cloud Vertex AI (Gemini 1.5 Pro)
-    └── Deployment: Render (Web Service)
+[ Backend: Express.js (Node.js 24, Security Hardened) on Render ]
+    ├── Authentication: Firebase Admin SDK 14.7.0 (ID Token Verification)
+    ├── Storage: Google Cloud Storage 8.4.0 (User-scoped GCS Buckets + v4 Signed URLs)
+    ├── Database: Google Cloud Firestore 9.4.1 (Paginated Metadata & Analysis Records)
+    ├── AI Orchestration: @google/genai 3.12.0 on Vertex AI (model via VERTEX_AI_MODEL; honest fallback)
+    └── Deployment: Render (Web Service, Dockerfile node:24-alpine)
 ```
 
 ---
@@ -88,15 +88,15 @@ LegalEase-AI/
 │   │   └── shared/types/     # TypeScript domain types & Zod schemas
 │   ├── tsconfig.json
 │   └── package.json
-├── frontend/                 # Next.js 15 App Router frontend
+├── frontend/                 # Next.js 16 App Router frontend (Cloudflare Workers / OpenNext 1.21.1)
 │   ├── src/
-│   │   ├── app/              # Routes (/dashboard, /documents, /compare, /history, /settings)
-│   │   ├── components/       # Design System UI components & Sidebar
-│   │   └── lib/              # Firebase auth & API client
+│   │   ├── app/              # Routes (/, /login, /dashboard, /upload, /documents, /compare, /history, /settings, /sample-report, /privacy, /terms)
+│   │   ├── components/       # Verdant Editorial UI components & accessibility helpers
+│   │   └── lib/              # Firebase Auth 13.5.1 & API client
 │   └── package.json
-├── tests/                    # Unit & Integration test suite
-│   ├── unit/                 # 21 unit test modules
-│   └── integration/          # 2 end-to-end integration pipeline tests
+├── tests/                    # Automated Node test runner suite (196+ unit & integration tests)
+│   ├── unit/                 # Unit, security, migration, and SSR UI tests
+│   └── integration/          # Isolated pipeline, AI, logging, pagination & edge-case tests
 ├── scripts/
 │   └── secret-scan.js        # Automated secret scanner
 ├── firestore.rules           # Production Firestore security rules
@@ -111,7 +111,7 @@ LegalEase-AI/
 
 ### Prerequisites
 
-- Node.js 20+
+- Node.js 24+ (minimum `>= 24.12.0` required by `firebase@13.5.1`)
 - npm 10+
 
 ### Installation
@@ -199,16 +199,19 @@ Configure the following environment variables in your Render Dashboard under **E
 | `GCS_BUCKET_NAME` | Google Cloud Storage Bucket Name | `legalease-ai-78a55.firebasestorage.app` |
 | `GCP_PROJECT_ID` | GCP Project ID for Vertex AI | `legalease-ai-78a55` |
 | `GCP_LOCATION` | Vertex AI Region | `us-central1` |
-| `VERTEX_AI_MODEL` | Gemini Model Identifier | `gemini-1.5-pro` |
+| `VERTEX_AI_MODEL` | Verified Gemini Model Identifier (verify in Vertex AI Model Garden; do NOT use retired `gemini-1.0/1.5/2.0*`). Leave blank for deterministic fallback mode. | *(unset until verified)* |
 
 ### Optional / Configurable Variables
 
 | Variable Name | Default Value | Description |
 |---|---|---|
 | `PORT` | `3001` *(Assigned dynamically by Render)* | Express server port |
-| `NODE_ENV` | `production` | Environment mode (`development`, `production`, `test`) |
-| `FRONTEND_URL` | `http://localhost:3000` | Allowed CORS origin(s). Supports comma-separated strings for multiple domains (e.g. `https://legalease-ai.pages.dev,https://app.legalease.ai`) |
-| `JWT_SECRET` | *(Optional)* | Legacy secret; authentication uses Firebase ID tokens |
+| `NODE_ENV` | `production` | Environment mode (`development`, `production`, `test`). Fails closed to `production` when `RENDER=true` / `RENDER_SERVICE_ID` / `K_SERVICE` is set. |
+| `FRONTEND_URL` | `http://localhost:3000` | Allowed CORS origin(s). Supports comma-separated HTTPS origins (wildcard `*` is ignored with credentials). |
+| `METRICS_TOKEN` | *(unset)* | Bearer token required for `GET /api/health/metrics` in production (`403` otherwise). |
+| `AI_MAX_RETRIES` | `2` (0–3) | Bounded retries for transient AI provider errors |
+| `AI_TIMEOUT_MS` | `25000` (1000–60000) | Per-request AI provider timeout in milliseconds |
+| `AI_MAX_INPUT_CHARS` | `60000` (1000–200000) | Maximum document text characters passed to AI analysis |
 
 ---
 

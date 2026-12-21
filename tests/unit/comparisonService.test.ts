@@ -98,7 +98,24 @@ test('comparisonService - fallback comparison generator produces structural summ
   const aiService = new AIService();
 
   // Exercise fallback comparison generator directly
-  const fallback = (aiService as any).generateGroundedComparisonFallback(
+  const fallback = (
+    aiService as unknown as {
+      generateGroundedComparisonFallback(
+        a: string,
+        titleA: string,
+        b: string,
+        titleB: string,
+      ): {
+        summary: string;
+        differences: unknown[];
+        addedCount: number;
+        removedCount: number;
+        modifiedCount: number;
+        nextSteps: unknown[];
+        disclaimer: string;
+      };
+    }
+  ).generateGroundedComparisonFallback(
     docV1Text,
     'Lease_v1.pdf',
     docV2Text,
