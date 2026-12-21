@@ -7,6 +7,12 @@ export const metadata = {
   title: 'LegalEase-AI — AI-Powered Legal Document Assistant',
   description:
     'Upload and understand your legal documents with AI-powered analysis. LegalEase-AI reads contracts, leases, and agreements, then explains them in plain language.',
+  openGraph: {
+    title: 'LegalEase-AI — Understand before you sign',
+    description:
+      'Educational legal document comprehension: plain-language summaries, clause highlights, source citations, and grounded Q&A.',
+    type: 'website',
+  },
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

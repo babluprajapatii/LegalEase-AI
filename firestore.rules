@@ -19,9 +19,8 @@ service cloud.firestore {
     // Users can only access documents they own (userId field must match auth uid).
     match /documents/{documentId} {
       allow read: if request.auth != null && resource.data.userId == request.auth.uid;
-      allow create: if request.auth != null && request.resource.data.userId == request.auth.uid;
-      allow update: if request.auth != null && resource.data.userId == request.auth.uid;
-      allow delete: if request.auth != null && resource.data.userId == request.auth.uid;
+      // The API owns document metadata, including the owner and storage path.
+      allow create, update, delete: if false;
     }
 
     // ─── Analysis results ──────────────────────────────────────
