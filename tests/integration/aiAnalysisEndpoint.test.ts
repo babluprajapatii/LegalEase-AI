@@ -1,11 +1,40 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DocumentService } from '../../backend/src/services/documentService';
+import { StorageService } from '../../backend/src/services/storageService';
 import { STANDARD_LEGAL_DISCLAIMER } from '../../backend/src/services/aiService';
+
+class MockStorageService extends StorageService {
+  private files = new Map<string, Buffer>();
+
+  override async generateSignedUploadUrl(userId: string, documentId: string) {
+    const storagePath = this.getStoragePath(userId, documentId);
+    return {
+      signedUrl: `http://127.0.0.1:19999/mock-upload/${encodeURIComponent(storagePath)}`,
+      storagePath,
+    };
+  }
+
+  override async uploadFileBuffer(storagePath: string, buffer: Buffer) {
+    this.files.set(storagePath, buffer);
+  }
+
+  override async downloadFileBuffer(storagePath: string): Promise<Buffer> {
+    const found = this.files.get(storagePath);
+    if (!found) {
+      throw new Error(`No such object: ${storagePath}`);
+    }
+    return found;
+  }
+
+  override async deleteStorageFile(storagePath: string): Promise<void> {
+    this.files.delete(storagePath);
+  }
+}
 
 test('Integration - Phase 3 GenAI Document Analysis Pipeline & Authorization', async () => {
   process.env.NODE_ENV = 'test';
-  const service = new DocumentService();
+  const service = new DocumentService(new MockStorageService());
   const userId = 'user_legal_tester_101';
   const unauthorizedUser = 'user_unauthorized_999';
 

@@ -355,6 +355,11 @@ export default function DocumentQAPanel({
                           △ Rule-based fallback
                         </span>
                       ) : null}
+                      {qaFallback && qa.providerStatus && qa.providerStatus !== 'ok' ? (
+                        <span className="ve-report-meta-chip ve-mono-sm">
+                          Status: {qa.providerStatus}
+                        </span>
+                      ) : null}
                       <span className={conf.badgeClass}>
                         <span aria-hidden="true">{conf.symbol}</span>
                         <span>{conf.label}</span>
@@ -401,6 +406,11 @@ export default function DocumentQAPanel({
                           <blockquote className="ve-excerpt-quote ve-excerpt-md">
                             {src.text}
                           </blockquote>
+                          {src.citationVerified === false ? (
+                            <span className="ve-mono-sm ve-finding-loc">
+                              △ Unverified excerpt — confirm against original file
+                            </span>
+                          ) : null}
                           <button
                             type="button"
                             onClick={() =>

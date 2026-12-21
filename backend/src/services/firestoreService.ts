@@ -34,10 +34,109 @@ export function sanitizeDocumentForFirestore<T extends Record<string, unknown>>(
   return sanitized;
 }
 
-const MAX_USER_DOCUMENTS_QUERY = 200;
-const MAX_ANALYSIS_QUERY = 20;
-const MAX_QA_SESSIONS_QUERY = 200;
-const MAX_COMPARISONS_QUERY = 100;
+const MAX_USER_DOCUMENTS_PAGE = 200;
+const MAX_USER_DOCUMENTS_TOTAL = 1000;
+const MAX_ANALYSIS_PAGE = 50;
+const MAX_ANALYSIS_TOTAL = 200;
+const MAX_QA_SESSIONS_PAGE = 200;
+const MAX_QA_SESSIONS_TOTAL = 1000;
+const MAX_COMPARISONS_PAGE = 100;
+const MAX_COMPARISONS_TOTAL = 500;
+const DELETE_BATCH_SIZE = 100;
+const MAX_DELETE_BATCHES = 50;
+
+export interface MinimalBatchLike {
+  delete(ref: unknown): unknown;
+  commit(): Promise<unknown>;
+}
+
+export interface MinimalDocSnapshotLike {
+  ref: { path: string };
+  data(): Record<string, any>;
+}
+
+export interface MinimalQuerySnapshotLike {
+  empty: boolean;
+  docs: MinimalDocSnapshotLike[];
+  forEach(cb: (doc: MinimalDocSnapshotLike) => void): void;
+}
+
+export interface MinimalQueryLike {
+  limit(n: number): MinimalQueryLike;
+  startAfter(doc: MinimalDocSnapshotLike): MinimalQueryLike;
+  get(): Promise<MinimalQuerySnapshotLike>;
+}
+
+/**
+ * Deletes all documents matching a Firestore query in bounded WriteBatches so
+ * cascade deletes never miss orphaned records beyond a single .limit() cap
+ * and never fire unbounded concurrent deletes. Requires no composite index.
+ */
+export async function deleteQueryInBatches(
+  db: { batch(): MinimalBatchLike },
+  query: MinimalQueryLike,
+  batchSize = DELETE_BATCH_SIZE,
+  maxBatches = MAX_DELETE_BATCHES,
+): Promise<{ deletedCount: number; capped: boolean }> {
+  let deletedCount = 0;
+  let batches = 0;
+
+  while (batches < maxBatches) {
+    const snap = await query.limit(batchSize).get();
+    if (snap.empty || snap.docs.length === 0) {
+      return { deletedCount, capped: false };
+    }
+
+    const batch = db.batch();
+    for (const docSnap of snap.docs) {
+      batch.delete(docSnap.ref);
+    }
+    await batch.commit();
+
+    deletedCount += snap.docs.length;
+    batches += 1;
+
+    if (snap.docs.length < batchSize) {
+      return { deletedCount, capped: false };
+    }
+  }
+
+  return { deletedCount, capped: true };
+}
+
+/**
+ * Paginates a Firestore query via startAfter(lastDoc) without requiring a
+ * composite index, preventing unordered .limit() calls from arbitrarily hiding
+ * newer records while still enforcing a hard upper memory bound.
+ */
+export async function fetchQueryWithPagination(
+  query: MinimalQueryLike,
+  pageSize: number,
+  maxRecords: number,
+): Promise<{ docs: MinimalDocSnapshotLike[]; truncated: boolean }> {
+  const results: MinimalDocSnapshotLike[] = [];
+  let cursor: MinimalDocSnapshotLike | undefined;
+
+  while (results.length < maxRecords) {
+    const remaining = maxRecords - results.length;
+    const take = Math.min(pageSize, remaining);
+    const pagedQuery = cursor ? query.startAfter(cursor).limit(take) : query.limit(take);
+    const snap = await pagedQuery.get();
+
+    if (snap.empty || snap.docs.length === 0) {
+      return { docs: results, truncated: false };
+    }
+
+    results.push(...snap.docs);
+    cursor = snap.docs[snap.docs.length - 1];
+
+    if (snap.docs.length < take) {
+      return { docs: results, truncated: false };
+    }
+  }
+
+  return { docs: results, truncated: true };
+}
 
 export class FirestoreService {
   private inMemoryStore: Map<string, ExtendedDocumentMetadata> = new Map();
@@ -253,18 +352,23 @@ export class FirestoreService {
     if (this.isFirestoreAvailable() || this.isProductionRuntime()) {
       try {
         const db = this.getProductionDatabaseOrThrow('getUserDocuments');
-        const snapshot = await db
-          .collection('documents')
-          .where('userId', '==', userId)
-          .limit(MAX_USER_DOCUMENTS_QUERY)
-          .get();
+        const { docs: snapshots, truncated } = await fetchQueryWithPagination(
+          db.collection('documents').where('userId', '==', userId) as unknown as MinimalQueryLike,
+          MAX_USER_DOCUMENTS_PAGE,
+          MAX_USER_DOCUMENTS_TOTAL,
+        );
+        if (truncated) {
+          logger.warn('User documents query reached pagination cap', {
+            userId,
+            maxRecords: MAX_USER_DOCUMENTS_TOTAL,
+          });
+        }
 
-        const docs: ExtendedDocumentMetadata[] = [];
-        snapshot.forEach((docSnapshot: any) => {
+        const docs: ExtendedDocumentMetadata[] = snapshots.map((docSnapshot) => {
           const data = docSnapshot.data();
-          docs.push({
+          return {
             ...data,
-            id: data.id || docSnapshot.id,
+            id: data.id || (docSnapshot as unknown as { id?: string }).id,
             userId: data.userId,
             filename: data.filename,
             contentType: data.contentType,
@@ -272,7 +376,7 @@ export class FirestoreService {
             processingStatus: data.processingStatus,
             uploadDate: new Date(data.uploadDate),
             updatedAt: data.updatedAt ? new Date(data.updatedAt) : undefined,
-          });
+          } as ExtendedDocumentMetadata;
         });
         return docs.sort((a, b) => b.uploadDate.getTime() - a.uploadDate.getTime());
       } catch (error) {
@@ -298,7 +402,7 @@ export class FirestoreService {
     }
     return results
       .sort((a, b) => b.uploadDate.getTime() - a.uploadDate.getTime())
-      .slice(0, MAX_USER_DOCUMENTS_QUERY);
+      .slice(0, MAX_USER_DOCUMENTS_TOTAL);
   }
 
   /**
@@ -329,30 +433,48 @@ export class FirestoreService {
         const db = this.getProductionDatabaseOrThrow('deleteDocument');
         await db.collection('documents').doc(id).delete();
 
-        const [analysesSnap, qaSnap, cmp1Snap, cmp2Snap] = await Promise.all([
-          db.collection('analyses').where('documentId', '==', id).get(),
-          db.collection('qa_sessions').where('documentId', '==', id).get(),
-          db.collection('comparisons').where('documentId1', '==', id).get(),
-          db.collection('comparisons').where('documentId2', '==', id).get(),
+        const batchDb = db as unknown as { batch(): MinimalBatchLike };
+        const [analysesRes, qaRes, cmp1Res, cmp2Res] = await Promise.all([
+          deleteQueryInBatches(
+            batchDb,
+            db.collection('analyses').where('documentId', '==', id) as unknown as MinimalQueryLike,
+          ),
+          deleteQueryInBatches(
+            batchDb,
+            db
+              .collection('qa_sessions')
+              .where('documentId', '==', id) as unknown as MinimalQueryLike,
+          ),
+          deleteQueryInBatches(
+            batchDb,
+            db
+              .collection('comparisons')
+              .where('documentId1', '==', id) as unknown as MinimalQueryLike,
+          ),
+          deleteQueryInBatches(
+            batchDb,
+            db
+              .collection('comparisons')
+              .where('documentId2', '==', id) as unknown as MinimalQueryLike,
+          ),
         ]);
 
-        const seenPaths = new Set<string>();
-        const deletes: Promise<unknown>[] = [];
-        const queueDelete = (docSnap: FirebaseFirestore.QueryDocumentSnapshot) => {
-          if (!seenPaths.has(docSnap.ref.path)) {
-            seenPaths.add(docSnap.ref.path);
-            deletes.push(docSnap.ref.delete());
-          }
-        };
-        analysesSnap.forEach(queueDelete);
-        qaSnap.forEach(queueDelete);
-        cmp1Snap.forEach(queueDelete);
-        cmp2Snap.forEach(queueDelete);
-        if (deletes.length > 0) {
-          await Promise.all(deletes);
+        if (analysesRes.capped || qaRes.capped || cmp1Res.capped || cmp2Res.capped) {
+          logger.warn('Cascade delete reached batch safety cap; remaining records may exist', {
+            documentId: id,
+            analysesRes,
+            qaRes,
+            cmp1Res,
+            cmp2Res,
+          });
         }
 
-        logger.info('Document metadata deleted from Firestore', { documentId: id });
+        logger.info('Document metadata deleted from Firestore', {
+          documentId: id,
+          deletedAnalyses: analysesRes.deletedCount,
+          deletedQaSessions: qaRes.deletedCount,
+          deletedComparisons: cmp1Res.deletedCount + cmp2Res.deletedCount,
+        });
       } catch (error) {
         logger.warn('Firestore delete document failed', {
           documentId: id,
@@ -416,14 +538,22 @@ export class FirestoreService {
     if (this.isFirestoreAvailable() || this.isProductionRuntime()) {
       try {
         const db = this.getProductionDatabaseOrThrow('getAnalysisByDocumentId');
-        const snapshot = await db
-          .collection('analyses')
-          .where('documentId', '==', documentId)
-          .limit(MAX_ANALYSIS_QUERY)
-          .get();
+        const { docs: snapshots, truncated } = await fetchQueryWithPagination(
+          db
+            .collection('analyses')
+            .where('documentId', '==', documentId) as unknown as MinimalQueryLike,
+          MAX_ANALYSIS_PAGE,
+          MAX_ANALYSIS_TOTAL,
+        );
+        if (truncated) {
+          logger.warn('Analyses query reached pagination cap', {
+            documentId,
+            maxRecords: MAX_ANALYSIS_TOTAL,
+          });
+        }
 
-        if (!snapshot.empty) {
-          const matches = snapshot.docs.map((d) => d.data());
+        if (snapshots.length > 0) {
+          const matches = snapshots.map((d) => d.data());
           matches.sort(
             (a, b) =>
               new Date(b.timestamp || 0).getTime() - new Date(a.timestamp || 0).getTime(),
@@ -505,15 +635,23 @@ export class FirestoreService {
     if (this.isFirestoreAvailable() || this.isProductionRuntime()) {
       try {
         const db = this.getProductionDatabaseOrThrow('getQASessionsByDocumentId');
-        const snapshot = await db
-          .collection('qa_sessions')
-          .where('documentId', '==', documentId)
-          .where('userId', '==', userId)
-          .limit(MAX_QA_SESSIONS_QUERY)
-          .get();
+        const { docs: snapshots, truncated } = await fetchQueryWithPagination(
+          db
+            .collection('qa_sessions')
+            .where('documentId', '==', documentId)
+            .where('userId', '==', userId) as unknown as MinimalQueryLike,
+          MAX_QA_SESSIONS_PAGE,
+          MAX_QA_SESSIONS_TOTAL,
+        );
+        if (truncated) {
+          logger.warn('Q&A sessions query reached pagination cap', {
+            documentId,
+            userId,
+            maxRecords: MAX_QA_SESSIONS_TOTAL,
+          });
+        }
 
-        const results: any[] = [];
-        snapshot.forEach((doc) => results.push(doc.data()));
+        const results: any[] = snapshots.map((doc) => doc.data());
         return results.sort(
           (a, b) => new Date(b.timestamp || 0).getTime() - new Date(a.timestamp || 0).getTime(),
         );
@@ -541,7 +679,7 @@ export class FirestoreService {
     }
     return results
       .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())
-      .slice(0, MAX_QA_SESSIONS_QUERY);
+      .slice(0, MAX_QA_SESSIONS_TOTAL);
   }
 
   /**
@@ -587,14 +725,21 @@ export class FirestoreService {
     if (this.isFirestoreAvailable() || this.isProductionRuntime()) {
       try {
         const db = this.getProductionDatabaseOrThrow('getComparisonsByUserId');
-        const snapshot = await db
-          .collection('comparisons')
-          .where('userId', '==', userId)
-          .limit(MAX_COMPARISONS_QUERY)
-          .get();
+        const { docs: snapshots, truncated } = await fetchQueryWithPagination(
+          db
+            .collection('comparisons')
+            .where('userId', '==', userId) as unknown as MinimalQueryLike,
+          MAX_COMPARISONS_PAGE,
+          MAX_COMPARISONS_TOTAL,
+        );
+        if (truncated) {
+          logger.warn('User comparisons query reached pagination cap', {
+            userId,
+            maxRecords: MAX_COMPARISONS_TOTAL,
+          });
+        }
 
-        const results: any[] = [];
-        snapshot.forEach((doc) => results.push(doc.data()));
+        const results: any[] = snapshots.map((doc) => doc.data());
         return results.sort(
           (a, b) => new Date(b.timestamp || 0).getTime() - new Date(a.timestamp || 0).getTime(),
         );
@@ -621,7 +766,7 @@ export class FirestoreService {
     }
     return results
       .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())
-      .slice(0, MAX_COMPARISONS_QUERY);
+      .slice(0, MAX_COMPARISONS_TOTAL);
   }
 
   /**

@@ -170,6 +170,8 @@ export default function CompareView({
         results.analysisMode === 'fallback' ||
         results.modelName?.includes('fallback')),
   );
+  const compareProviderStatus =
+    results?.providerStatus && results.providerStatus !== 'ok' ? results.providerStatus : null;
   const diffs: ComparisonDifference[] = results?.differences ?? [];
   const reviewFirstDiffs = diffs.filter(
     (d) => d.riskImpact === 'high' || d.riskImpact === 'medium',
@@ -442,8 +444,24 @@ export default function CompareView({
                   <p className="ve-label-lg">Deterministic Rule-Based Fallback Comparison</p>
                   <p className="ve-body-lg">
                     Live AI comparison was unavailable, so automated pattern matching (
-                    {results.modelName || 'deterministic-fallback'}) compared these excerpts. Verify
-                    clause changes against your original files.
+                    {results.modelName || 'deterministic-fallback'}
+                    {compareProviderStatus ? ` · provider status: ${compareProviderStatus}` : ''})
+                    compared these excerpts. Verify clause changes against your original files.
+                  </p>
+                </div>
+              </div>
+            </div>
+          ) : null}
+
+          {results.partialAnalysis ? (
+            <div role="status" className="ve-report-banner is-warning">
+              <div className="ve-report-banner-body">
+                <IconAlertFlag size={18} />
+                <div className="ve-report-banner-text">
+                  <p className="ve-label-lg">△ Partial Comparison Analysis</p>
+                  <p className="ve-body-lg">
+                    One or both documents exceeded the comparison window or returned partial
+                    coverage. Review omitted sections directly in the source files.
                   </p>
                 </div>
               </div>
@@ -623,6 +641,11 @@ export default function CompareView({
                             Clause not present in Original Document A excerpt.
                           </p>
                         )}
+                        {diff.docACitationVerified === false ? (
+                          <span className="ve-mono-sm ve-finding-loc">
+                            △ Excerpt unverified in Document A
+                          </span>
+                        ) : null}
                       </div>
 
                       {/* Revised Document B */}
@@ -665,6 +688,11 @@ export default function CompareView({
                             Provision omitted or removed in Revised Document B.
                           </p>
                         )}
+                        {diff.docBCitationVerified === false ? (
+                          <span className="ve-mono-sm ve-finding-loc">
+                            △ Excerpt unverified in Document B
+                          </span>
+                        ) : null}
                       </div>
                     </div>
 

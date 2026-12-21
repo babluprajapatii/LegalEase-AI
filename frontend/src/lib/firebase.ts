@@ -8,6 +8,7 @@ import {
   signInWithPopup,
   signOut,
   onAuthStateChanged,
+  onIdTokenChanged,
   type User,
 } from 'firebase/auth';
 
@@ -146,6 +147,15 @@ export const onAuthStateChangedListener = (callback: (user: User | null) => void
     return () => {};
   }
   return onAuthStateChanged(currentAuth, callback);
+};
+
+export const onIdTokenChangedListener = (callback: (user: User | null) => void) => {
+  const currentAuth = getFirebaseAuth();
+  if (!currentAuth) {
+    callback(null);
+    return () => {};
+  }
+  return onIdTokenChanged(currentAuth, callback);
 };
 
 export const getCurrentUser = (): User | null => {

@@ -1,10 +1,42 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DocumentService } from '../../backend/src/services/documentService';
+import { StorageService } from '../../backend/src/services/storageService';
+
+class MockStorageService extends StorageService {
+  public files = new Map<string, Buffer>();
+  public deletedPaths: string[] = [];
+
+  override async generateSignedUploadUrl(userId: string, documentId: string) {
+    const storagePath = this.getStoragePath(userId, documentId);
+    return {
+      signedUrl: `http://127.0.0.1:19999/mock-upload/${encodeURIComponent(storagePath)}`,
+      storagePath,
+    };
+  }
+
+  override async uploadFileBuffer(storagePath: string, buffer: Buffer) {
+    this.files.set(storagePath, buffer);
+  }
+
+  override async downloadFileBuffer(storagePath: string): Promise<Buffer> {
+    const found = this.files.get(storagePath);
+    if (!found) {
+      throw new Error(`No such object: ${storagePath}`);
+    }
+    return found;
+  }
+
+  override async deleteStorageFile(storagePath: string): Promise<void> {
+    this.deletedPaths.push(storagePath);
+    this.files.delete(storagePath);
+  }
+}
 
 test('Integration - Document Pipeline: initiate, extract, retrieve, list, and delete', async () => {
   process.env.NODE_ENV = 'test';
-  const service = new DocumentService();
+  const mockStorage = new MockStorageService();
+  const service = new DocumentService(mockStorage);
   const userId = 'test_user_777';
 
   // 1. Initiate upload
@@ -50,8 +82,10 @@ test('Integration - Document Pipeline: initiate, extract, retrieve, list, and de
     true,
   );
 
-  // 6. Delete document
+  // 6. Delete document and verify isolated mock storage cleanup
   await service.deleteDocument(uploadResult.documentId, userId);
+  assert.deepEqual(mockStorage.deletedPaths, [uploadResult.storagePath]);
+  assert.equal(mockStorage.files.has(uploadResult.storagePath), false);
   const userDocsAfterDelete = await service.getUserDocuments(userId);
   assert.equal(
     userDocsAfterDelete.some((d) => d.id === uploadResult.documentId),

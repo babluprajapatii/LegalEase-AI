@@ -228,7 +228,7 @@ test('Phase13A.2 hardening - FirestoreService caps unbounded list queries and co
   const { ProcessingStatus } = await import('../../shared/types');
 
   const store = new FirestoreService();
-  for (let i = 0; i < 210; i++) {
+  for (let i = 0; i < 1010; i++) {
     await store.createDocument({
       id: `doc-cap-${i}`,
       userId: 'user-cap',
@@ -240,7 +240,7 @@ test('Phase13A.2 hardening - FirestoreService caps unbounded list queries and co
     });
   }
   const docs = await store.getUserDocuments('user-cap');
-  assert.equal(docs.length, 200);
+  assert.equal(docs.length, 1000);
 
   const repoRoot = path.resolve(__dirname, '../..');
   const wrangler = JSON.parse(

@@ -2,11 +2,9 @@
 
 import React, { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import {
-  auth,
   signInWithGoogle,
   signOutUser,
-  onAuthStateChangedListener,
-  getCurrentUser,
+  onIdTokenChangedListener,
   getUserToken,
 } from './firebase';
 import { User } from 'firebase/auth';
@@ -30,17 +28,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const router = useRouter();
 
   useEffect(() => {
-    const currentUser = getCurrentUser();
-    if (currentUser) {
-      setUser(currentUser);
-      getUserToken(true).then((t) => setToken(t));
-    }
-    setLoading(false);
+    let active = true;
 
-    const unsubscribe = onAuthStateChangedListener(async (user) => {
-      setUser(user);
-      if (user) {
-        const userToken = await getUserToken(true);
+    const unsubscribe = onIdTokenChangedListener(async (nextUser) => {
+      if (!active) return;
+      setUser(nextUser);
+      if (nextUser) {
+        const userToken = await getUserToken(false);
+        if (!active) return;
         setToken(userToken);
       } else {
         setToken(null);
@@ -48,7 +43,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setLoading(false);
     });
 
-    return () => unsubscribe();
+    return () => {
+      active = false;
+      unsubscribe();
+    };
   }, []);
 
   const signIn = async () => {

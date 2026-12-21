@@ -1,4 +1,4 @@
-import { logger } from '../utils/logging';
+import { formatSafeError, logger } from '../utils/logging';
 
 /**
  * Secret Manager Helper
@@ -32,11 +32,10 @@ export async function getSecret(secretName: string, fallbackEnvVar?: string): Pr
       return payload;
     }
   } catch (err: unknown) {
-    const msg = err instanceof Error ? err.message : String(err);
     logger.warn(
       `Failed to retrieve secret ${secretName} from Secret Manager, falling back to env`,
       {
-        error: msg,
+        error: formatSafeError(err),
       },
     );
   }

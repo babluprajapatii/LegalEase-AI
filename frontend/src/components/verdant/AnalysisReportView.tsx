@@ -404,8 +404,18 @@ export default function AnalysisReportView({
       record.analysisMode === 'fallback' ||
       record.modelName?.includes('fallback'),
   );
+  const isPartialAnalysis = Boolean(record.partialAnalysis);
+  const hasUnverifiedCitations = Boolean(
+    results.unverifiedCitationsCount && results.unverifiedCitationsCount > 0,
+  );
+  const providerStatusLabel =
+    record.providerStatus && record.providerStatus !== 'ok' ? record.providerStatus : null;
   const isLimitedAnalysis = Boolean(
-    !results.grounded || record.status === 'failed' || uncertaintyNotes.length > 0,
+    !results.grounded ||
+      isPartialAnalysis ||
+      hasUnverifiedCitations ||
+      record.status === 'failed' ||
+      uncertaintyNotes.length > 0,
   );
 
   const highCount = risks.filter((item) => item.riskLevel === 'high').length;
@@ -559,8 +569,9 @@ export default function AnalysisReportView({
                 <p className="ve-label-lg">Deterministic Rule-Based Fallback Active</p>
                 <p className="ve-body-lg">
                   Live AI generation was unavailable, so this report uses automated pattern matching
-                  ({record.modelName || 'deterministic-fallback'}). Verify important terms directly
-                  in your original document.
+                  ({record.modelName || 'deterministic-fallback'}
+                  {providerStatusLabel ? ` · provider status: ${providerStatusLabel}` : ''}). Verify
+                  important terms directly in your original document.
                 </p>
               </div>
             </div>
@@ -574,9 +585,14 @@ export default function AnalysisReportView({
               <div className="ve-report-banner-text">
                 <p className="ve-label-lg">Limited Evidence or Uncertain Sections</p>
                 <p className="ve-body-lg">
-                  {!results.grounded
-                    ? 'Source grounding checks indicated incomplete citation coverage. Double-check quoted clauses against the uploaded file.'
-                    : 'Some requested items or formatting details were unclear in extracted text. Inspect the Reading Caveats panel.'}
+                  {isPartialAnalysis
+                    ? 'Partial analysis returned (document content may have exceeded analysis limits or returned incomplete sections). '
+                    : ''}
+                  {hasUnverifiedCitations
+                    ? `${results.unverifiedCitationsCount} citation${results.unverifiedCitationsCount === 1 ? '' : 's'} could not be matched verbatim against extracted text. `
+                    : !results.grounded
+                      ? 'Source grounding checks indicated incomplete citation coverage. Double-check quoted clauses against the uploaded file.'
+                      : 'Some requested items or formatting details were unclear in extracted text. Inspect the Reading Caveats panel.'}
                 </p>
               </div>
             </div>
@@ -792,7 +808,11 @@ export default function AnalysisReportView({
                   <div className="ve-report-stat-box">
                     <span className="ve-mono-sm ve-report-stat-label">CITATION COVERAGE</span>
                     <span className="ve-body-lg ve-report-stat-value">
-                      {results.grounded ? 'Source Verified Excerpts' : 'Partial / Limited Verification'}
+                      {hasUnverifiedCitations
+                        ? `Partially Verified (${results.unverifiedCitationsCount} unverified)`
+                        : results.grounded
+                          ? 'Source Verified Excerpts'
+                          : 'Partial / Limited Verification'}
                     </span>
                   </div>
                   <div className="ve-report-stat-box">
@@ -924,6 +944,11 @@ export default function AnalysisReportView({
                             <blockquote className="ve-excerpt-quote ve-excerpt-md">
                               {clause.originalText}
                             </blockquote>
+                          ) : null}
+                          {clause.citationVerified === false ? (
+                            <p className="ve-mono-sm ve-finding-loc" style={{ margin: '4px 0 0' }}>
+                              △ Excerpt could not be verified verbatim against extracted text
+                            </p>
                           ) : null}
 
                           <div className="ve-finding-actions ve-print-hidden">
@@ -1289,7 +1314,15 @@ export default function AnalysisReportView({
                         <span className={`ve-rail-dot ${dotTone}`} aria-hidden="true" />
                         <span className="ve-rail-index-name">{clause.name}</span>
                       </span>
-                      <span className="ve-mono-sm" style={{ color: 'var(--ve-color-on-surface-muted)' }}>
+                      <span
+                        className="ve-mono-sm"
+                        style={{ color: 'var(--ve-color-on-surface-muted)' }}
+                        title={
+                          typeof clause.page === 'number' && clause.page > 0
+                            ? 'Unverified page estimate from extracted text'
+                            : undefined
+                        }
+                      >
                         {typeof clause.page === 'number' && clause.page > 0
                           ? `~p.${clause.page}`
                           : clause.section || 'Clause'}

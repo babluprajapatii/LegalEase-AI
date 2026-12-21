@@ -224,8 +224,12 @@ export default function NextStepsView({
       record.analysisMode === 'fallback' ||
       record.modelName?.includes('fallback'),
   );
+  const nextStepsProviderStatus =
+    record.providerStatus && record.providerStatus !== 'ok' ? record.providerStatus : null;
   const isLimitedAnalysis = Boolean(
     !results.grounded ||
+      record.partialAnalysis ||
+      (results.unverifiedCitationsCount && results.unverifiedCitationsCount > 0) ||
       record.status === 'failed' ||
       (results.uncertaintyNotes && results.uncertaintyNotes.length > 0),
   );
@@ -338,6 +342,7 @@ export default function NextStepsView({
                 <p className="ve-label-lg">Deterministic Rule-Based Fallback Checklist</p>
                 <p className="ve-body-lg">
                   Generated from deterministic pattern extraction ({record.modelName || 'fallback'}
+                  {nextStepsProviderStatus ? ` · provider status: ${nextStepsProviderStatus}` : ''}
                   ). Review your original file directly to catch subtle clauses.
                 </p>
               </div>

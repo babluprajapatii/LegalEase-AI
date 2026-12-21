@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { DocumentService } from '../../backend/src/services/documentService';
 import { ProcessingStatus } from '../../backend/src/types';
 
+process.env.NODE_ENV = 'test';
+
 test('Upload Confirm Regression - confirmAndProcessUpload succeeds with valid text buffer', async () => {
   const docService = new DocumentService();
   const userId = 'user_confirm_regression';

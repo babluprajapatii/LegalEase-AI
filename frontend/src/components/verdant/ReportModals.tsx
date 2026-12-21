@@ -261,6 +261,11 @@ export function ReportExplainModal({
                   >
                     {isFallback ? '△ Rule-Based Fallback' : '○ AI Explanation'}
                   </span>
+                  {isFallback && explanation.providerStatus && explanation.providerStatus !== 'ok' ? (
+                    <span className="ve-report-meta-chip ve-mono-sm">
+                      Status: {explanation.providerStatus}
+                    </span>
+                  ) : null}
                 </div>
               ) : null}
             </div>
@@ -299,6 +304,11 @@ export function ReportExplainModal({
           <div className="ve-modal-section">
             <h3 className="ve-mono-sm ve-report-eyebrow">REPORTED EXCERPT</h3>
             <blockquote className="ve-excerpt-quote ve-excerpt-md">{excerptToDisplay}</blockquote>
+            {explanation?.citationVerified === false ? (
+              <p className="ve-mono-sm ve-finding-loc" style={{ margin: '4px 0 0' }}>
+                △ Excerpt could not be matched verbatim against extracted text.
+              </p>
+            ) : null}
           </div>
         ) : null}
 
