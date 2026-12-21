@@ -38,7 +38,7 @@ export function validateEnv(customEnv?: Record<string, unknown>) {
   const targetEnv = customEnv || process.env;
   const result = envSchema.safeParse(targetEnv);
   if (!result.success) {
-    const formattedError = JSON.stringify(result.error.format());
+    const formattedError = JSON.stringify(z.treeifyError(result.error));
     console.error('❌ Invalid environment variables:', formattedError);
     throw new Error(`Invalid environment variables: ${formattedError}`);
   }
