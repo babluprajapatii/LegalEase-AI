@@ -1,7 +1,7 @@
 import winston from 'winston';
 
 const SENSITIVE_KEY_PATTERN =
-  /^(authorization|token|id_?token|access_?token|refresh_?token|password|secret|private_?key|client_?secret|api_?key|credentials|service_?account|signed_?(?:upload_?|download_?)?url|file_?data|extracted_?text|document_?text|raw_?text|buffer)$/i;
+  /^(authorization|cookie|set-?cookie|x-?api-?key|metrics_?token|token|id_?token|jwt_?token|access_?token|refresh_?token|password|secret|private_?key|client_?secret|api_?key|credentials|service_?account|signed_?(?:upload_?|download_?)?url|file_?data|extracted_?text|document_?text|raw_?text|buffer)$/i;
 
 const PRIVATE_KEY_BLOCK_REGEX =
   /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----/g;

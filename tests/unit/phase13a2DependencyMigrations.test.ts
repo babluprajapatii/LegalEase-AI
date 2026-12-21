@@ -119,3 +119,142 @@ test('Zod v4 migration - errorHandler recognizes ZodError instances as HTTP 400'
   assert.equal(statusCode, 400);
   assert.equal(payload.error, 'Validation Error');
 });
+
+test('Firebase v13 migration - modular auth exports and config validator remain compatible', async () => {
+  const appMod = await import('firebase/app');
+  const authMod = await import('firebase/auth');
+  const { validateFirebaseConfig } = await import('../../frontend/src/lib/firebase');
+
+  assert.equal(typeof appMod.initializeApp, 'function');
+  assert.equal(typeof appMod.getApps, 'function');
+  assert.equal(typeof authMod.getAuth, 'function');
+  assert.equal(typeof authMod.GoogleAuthProvider, 'function');
+  assert.equal(typeof authMod.signInWithPopup, 'function');
+  assert.equal(typeof authMod.signOut, 'function');
+  assert.equal(typeof authMod.onAuthStateChanged, 'function');
+
+  const configCheck = validateFirebaseConfig();
+  assert.equal(typeof configCheck.valid, 'boolean');
+  assert.ok(Array.isArray(configCheck.missingVars));
+});
+
+test('Phase13A.2 hardening - cloud platform runtime fails closed to production NODE_ENV', () => {
+  const renderConfig = validateEnv({ RENDER: 'true' });
+  assert.equal(renderConfig.NODE_ENV, 'production');
+
+  const cloudRunConfig = validateEnv({ K_SERVICE: 'legalease-api' });
+  assert.equal(cloudRunConfig.NODE_ENV, 'production');
+});
+
+test('Phase13A.2 hardening - metricsHandler restricts unauthenticated access in production', async () => {
+  const { metricsHandler } = await import('../../backend/src/handlers/observability');
+  const prevEnv = process.env.NODE_ENV;
+  const prevToken = process.env.METRICS_TOKEN;
+
+  process.env.NODE_ENV = 'production';
+  process.env.METRICS_TOKEN = 'test-metrics-secret-value';
+  try {
+    const makeRes = () => {
+      let code = 200;
+      let body: Record<string, unknown> = {};
+      return {
+        res: {
+          status(s: number) {
+            code = s;
+            return {
+              json(b: Record<string, unknown>) {
+                body = b;
+              },
+            };
+          },
+        } as unknown as Response,
+        getStatus: () => code,
+        getBody: () => body,
+      };
+    };
+
+    const denied = makeRes();
+    await metricsHandler({ headers: {} } as Request, denied.res);
+    assert.equal(denied.getStatus(), 403);
+
+    const wrong = makeRes();
+    await metricsHandler({ headers: { authorization: 'Bearer wrong-token' } } as Request, wrong.res);
+    assert.equal(wrong.getStatus(), 403);
+
+    const allowed = makeRes();
+    await metricsHandler(
+      { headers: { authorization: 'Bearer test-metrics-secret-value' } } as Request,
+      allowed.res,
+    );
+    assert.equal(allowed.getStatus(), 200);
+    assert.ok(allowed.getBody().metrics);
+  } finally {
+    process.env.NODE_ENV = prevEnv;
+    if (prevToken === undefined) {
+      delete process.env.METRICS_TOKEN;
+    } else {
+      process.env.METRICS_TOKEN = prevToken;
+    }
+  }
+});
+
+test('Phase13A.2 hardening - StorageService and frontend signed upload URL validation block unsafe targets', async () => {
+  const { StorageService } = await import('../../backend/src/services/storageService');
+  const { isSafeSignedUploadUrl } = await import('../../frontend/src/lib/api-client');
+
+  const storage = new StorageService();
+  assert.equal(
+    storage.getStoragePath('user_1', 'doc_1'),
+    'users/user_1/documents/doc_1/original',
+  );
+  assert.throws(() => storage.getStoragePath('../admin', 'doc_1'), /Invalid storage path segment/);
+  assert.throws(() => storage.getStoragePath('user_1', 'doc/other'), /Invalid storage path segment/);
+
+  assert.equal(isSafeSignedUploadUrl('https://storage.googleapis.com/bucket/path?X-Goog-Signature=abc'), true);
+  assert.equal(
+    isSafeSignedUploadUrl('https://legalease.storage.googleapis.com/users/u1/documents/d1/original'),
+    true,
+  );
+  assert.equal(isSafeSignedUploadUrl('http://localhost:3001/api/documents/d1/mock-upload'), true);
+  assert.equal(isSafeSignedUploadUrl('https://evil.example/upload'), false);
+  assert.equal(isSafeSignedUploadUrl('https://storage.googleapis.com.evil.example/upload'), false);
+  assert.equal(isSafeSignedUploadUrl('http://storage.googleapis.com/insecure'), false);
+});
+
+test('Phase13A.2 hardening - FirestoreService caps unbounded list queries and configs match security posture', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const { FirestoreService } = await import('../../backend/src/services/firestoreService');
+  const { ProcessingStatus } = await import('../../shared/types');
+
+  const store = new FirestoreService();
+  for (let i = 0; i < 210; i++) {
+    await store.createDocument({
+      id: `doc-cap-${i}`,
+      userId: 'user-cap',
+      filename: `doc-${i}.txt`,
+      contentType: 'text/plain',
+      size: 10,
+      uploadDate: new Date(Date.now() + i),
+      processingStatus: ProcessingStatus.COMPLETE,
+    });
+  }
+  const docs = await store.getUserDocuments('user-cap');
+  assert.equal(docs.length, 200);
+
+  const repoRoot = path.resolve(__dirname, '../..');
+  const wrangler = JSON.parse(
+    fs.readFileSync(path.join(repoRoot, 'frontend/wrangler.jsonc'), 'utf-8'),
+  );
+  assert.equal(wrangler.observability.redact_query_string, true);
+
+  const nextConfig = fs.readFileSync(path.join(repoRoot, 'frontend/next.config.mjs'), 'utf-8');
+  assert.ok(nextConfig.includes('https://*.storage.googleapis.com'));
+
+  const backendDockerfile = fs.readFileSync(path.join(repoRoot, 'backend/Dockerfile'), 'utf-8');
+  const frontendDockerfile = fs.readFileSync(path.join(repoRoot, 'frontend/Dockerfile'), 'utf-8');
+  assert.ok(backendDockerfile.includes('FROM node:24-alpine AS builder'));
+  assert.ok(backendDockerfile.includes('FROM node:24-alpine AS runner'));
+  assert.ok(frontendDockerfile.includes('FROM node:24-alpine AS builder'));
+  assert.ok(frontendDockerfile.includes('FROM node:24-alpine AS runner'));
+});

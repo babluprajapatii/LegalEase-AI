@@ -1,12 +1,24 @@
 import { getGCSBucket } from '../config/storage';
 import { formatSafeError, logger } from '../utils/logging';
 
+const SAFE_PATH_SEGMENT = /^[a-zA-Z0-9._-]+$/;
+
 export class StorageService {
   /**
    * Generates a user-scoped GCS object path.
    * Path structure: users/{userId}/documents/{documentId}/original
    */
   getStoragePath(userId: string, documentId: string): string {
+    if (
+      !userId ||
+      !documentId ||
+      userId.includes('..') ||
+      documentId.includes('..') ||
+      !SAFE_PATH_SEGMENT.test(userId) ||
+      !SAFE_PATH_SEGMENT.test(documentId)
+    ) {
+      throw new Error('Invalid storage path segment');
+    }
     return `users/${userId}/documents/${documentId}/original`;
   }
 

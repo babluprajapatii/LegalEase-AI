@@ -1,3 +1,4 @@
+import { createHash, timingSafeEqual } from 'node:crypto';
 import { NextFunction, Request, Response } from 'express';
 import { getFirebaseAdmin, getFirebaseAuth, getFirestoreDb } from '../config/firebase';
 import { getGCSBucket } from '../config/storage';
@@ -279,7 +280,34 @@ export async function healthCheckHandler(_req: Request, res: Response): Promise<
   }
 }
 
-export async function metricsHandler(_req: Request, res: Response): Promise<void> {
+function isMetricsAuthorized(req: Request): boolean {
+  const runtimeEnv = process.env.NODE_ENV || env.NODE_ENV;
+  if (runtimeEnv !== 'production') {
+    return true;
+  }
+
+  const configuredToken = process.env.METRICS_TOKEN?.trim();
+  if (!configuredToken) {
+    return false;
+  }
+
+  const authHeader = req.headers?.authorization;
+  const match = typeof authHeader === 'string' ? authHeader.match(/^Bearer\s+(\S+)$/i) : null;
+  if (!match) {
+    return false;
+  }
+
+  const providedDigest = createHash('sha256').update(match[1]).digest();
+  const expectedDigest = createHash('sha256').update(configuredToken).digest();
+  return timingSafeEqual(providedDigest, expectedDigest);
+}
+
+export async function metricsHandler(req: Request, res: Response): Promise<void> {
+  if (!isMetricsAuthorized(req)) {
+    res.status(403).json({ error: 'Metrics endpoint is restricted in production' });
+    return;
+  }
+
   try {
     const memory = process.memoryUsage();
     const averageResponseTimeMs =

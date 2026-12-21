@@ -35,8 +35,19 @@ const envSchema = z.object({
 });
 
 export function validateEnv(customEnv?: Record<string, unknown>) {
-  const targetEnv = customEnv || process.env;
-  const result = envSchema.safeParse(targetEnv);
+  const sourceEnv: Record<string, unknown> = { ...(customEnv || process.env) };
+
+  // Fail closed to production when running on managed cloud platforms without explicit NODE_ENV
+  if (
+    !sourceEnv.NODE_ENV &&
+    (sourceEnv.RENDER === 'true' ||
+      Boolean(sourceEnv.RENDER_SERVICE_ID) ||
+      Boolean(sourceEnv.K_SERVICE))
+  ) {
+    sourceEnv.NODE_ENV = 'production';
+  }
+
+  const result = envSchema.safeParse(sourceEnv);
   if (!result.success) {
     const formattedError = JSON.stringify(z.treeifyError(result.error));
     console.error('❌ Invalid environment variables:', formattedError);
@@ -54,6 +65,12 @@ export function validateEnv(customEnv?: Record<string, unknown>) {
   if (data.JWT_SECRET === 'dev-secret-change-in-production' && data.NODE_ENV === 'production') {
     console.warn(
       '⚠️ Warning: JWT_SECRET is explicitly set to default development value in production environment.',
+    );
+  }
+
+  if (sourceEnv.USE_LOCAL_SECRETS === 'true' && data.NODE_ENV === 'production') {
+    console.warn(
+      '⚠️ Warning: USE_LOCAL_SECRETS=true is set in production; GCP Secret Manager lookup is bypassed.',
     );
   }
 

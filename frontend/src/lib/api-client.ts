@@ -181,10 +181,16 @@ export async function getDocument(token: string, documentId: string): Promise<Do
 
 export type UploadProgressCallback = (loaded: number, total: number) => void;
 
-function isSafeSignedUploadUrl(rawUrl: string): boolean {
+export function isSafeSignedUploadUrl(rawUrl: string): boolean {
   try {
     const parsed = new URL(rawUrl);
-    if (parsed.protocol === 'https:') return true;
+    if (
+      parsed.protocol === 'https:' &&
+      (parsed.hostname === 'storage.googleapis.com' ||
+        parsed.hostname.endsWith('.storage.googleapis.com'))
+    ) {
+      return true;
+    }
     if (
       parsed.protocol === 'http:' &&
       (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1')

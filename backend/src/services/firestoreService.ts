@@ -34,6 +34,11 @@ export function sanitizeDocumentForFirestore<T extends Record<string, unknown>>(
   return sanitized;
 }
 
+const MAX_USER_DOCUMENTS_QUERY = 200;
+const MAX_ANALYSIS_QUERY = 20;
+const MAX_QA_SESSIONS_QUERY = 200;
+const MAX_COMPARISONS_QUERY = 100;
+
 export class FirestoreService {
   private inMemoryStore: Map<string, ExtendedDocumentMetadata> = new Map();
   private userStore: Map<string, { uid: string; email?: string; updatedAt: Date }> = new Map();
@@ -251,6 +256,7 @@ export class FirestoreService {
         const snapshot = await db
           .collection('documents')
           .where('userId', '==', userId)
+          .limit(MAX_USER_DOCUMENTS_QUERY)
           .get();
 
         const docs: ExtendedDocumentMetadata[] = [];
@@ -290,7 +296,9 @@ export class FirestoreService {
         results.push(doc);
       }
     }
-    return results.sort((a, b) => b.uploadDate.getTime() - a.uploadDate.getTime());
+    return results
+      .sort((a, b) => b.uploadDate.getTime() - a.uploadDate.getTime())
+      .slice(0, MAX_USER_DOCUMENTS_QUERY);
   }
 
   /**
@@ -411,6 +419,7 @@ export class FirestoreService {
         const snapshot = await db
           .collection('analyses')
           .where('documentId', '==', documentId)
+          .limit(MAX_ANALYSIS_QUERY)
           .get();
 
         if (!snapshot.empty) {
@@ -500,6 +509,7 @@ export class FirestoreService {
           .collection('qa_sessions')
           .where('documentId', '==', documentId)
           .where('userId', '==', userId)
+          .limit(MAX_QA_SESSIONS_QUERY)
           .get();
 
         const results: any[] = [];
@@ -529,9 +539,9 @@ export class FirestoreService {
         results.push(record);
       }
     }
-    return results.sort(
-      (a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime(),
-    );
+    return results
+      .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())
+      .slice(0, MAX_QA_SESSIONS_QUERY);
   }
 
   /**
@@ -580,6 +590,7 @@ export class FirestoreService {
         const snapshot = await db
           .collection('comparisons')
           .where('userId', '==', userId)
+          .limit(MAX_COMPARISONS_QUERY)
           .get();
 
         const results: any[] = [];
@@ -608,9 +619,9 @@ export class FirestoreService {
         results.push(record);
       }
     }
-    return results.sort(
-      (a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime(),
-    );
+    return results
+      .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())
+      .slice(0, MAX_COMPARISONS_QUERY);
   }
 
   /**

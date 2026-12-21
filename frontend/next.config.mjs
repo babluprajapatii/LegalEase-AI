@@ -19,6 +19,7 @@ const connectSources = [
   'https://*.firebaseapp.com',
   'https://*.onrender.com',
   'https://storage.googleapis.com',
+  'https://*.storage.googleapis.com',
   'wss://*.firebaseio.com',
   ...(apiOrigin ? [apiOrigin] : []),
   ...(!isProduction ? ['http://localhost:3001', 'http://127.0.0.1:3001'] : []),

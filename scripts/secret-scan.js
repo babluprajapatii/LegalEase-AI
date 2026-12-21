@@ -1,18 +1,29 @@
 #!/usr/bin/env node
 
 /**
- * Secret scanner: searches source files for potential hardcoded secrets.
+ * Secret scanner: searches source and config files for potential hardcoded secrets.
  * Exit code 0 = clean, exit code 1 = potential secrets found.
+ * Never prints matched secret values.
  */
 
 const fs = require('fs');
 const path = require('path');
 
 const PATTERNS = [
-  /(?<![A-Z_])API_KEY\s*[:=]\s*['"][^'"]+['"]/g,
-  /(?<![A-Z_])SECRET\s*[:=]\s*['"][^'"]+['"]/g,
-  /(?<![A-Z_])PRIVATE_KEY\s*[:=]\s*['"][^'"]+['"]/g,
-  /password\s*[:=]\s*['"][^'"]+['"]/gi,
+  { name: 'API_KEY_ASSIGNMENT', regex: /(?<![A-Z_])API_KEY\s*[:=]\s*['"][^'"]+['"]/ },
+  { name: 'SECRET_ASSIGNMENT', regex: /(?<![A-Z_])SECRET\s*[:=]\s*['"][^'"]+['"]/ },
+  { name: 'PRIVATE_KEY_ASSIGNMENT', regex: /(?<![A-Z_])PRIVATE_KEY\s*[:=]\s*['"][^'"]+['"]/ },
+  { name: 'PASSWORD_ASSIGNMENT', regex: /password\s*[:=]\s*['"][^'"]+['"]/i },
+  { name: 'PEM_PRIVATE_KEY_BLOCK', regex: /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----(?:\\n|\r?\n)?[A-Za-z0-9+/=]{40,}/ },
+  { name: 'GITHUB_TOKEN', regex: /(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{82}/ },
+  { name: 'AWS_ACCESS_KEY', regex: /AKIA[0-9A-Z]{16}/ },
+  { name: 'SLACK_TOKEN', regex: /xox[baprs]-[0-9A-Za-z-]{10,}/ },
+  { name: 'OPENAI_KEY', regex: /sk-(?:proj-)?[A-Za-z0-9_-]{32,}/ },
+  { name: 'SERVICE_ACCOUNT_JSON', regex: /"type"\s*:\s*"service_account"/ },
+  {
+    name: 'HARDCODED_JWT',
+    regex: /eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/,
+  },
 ];
 
 const EXCLUDE_DIRS = new Set([
@@ -31,9 +42,24 @@ const EXCLUDE_DIRS = new Set([
   '.kilo',
   'build',
   'out',
+  'stitch',
 ]);
 
-const INCLUDE_EXTENSIONS = new Set(['.ts', '.tsx', '.json', '.js', '.mjs']);
+const INCLUDE_EXTENSIONS = new Set([
+  '.ts',
+  '.tsx',
+  '.json',
+  '.jsonc',
+  '.js',
+  '.mjs',
+  '.yaml',
+  '.yml',
+  '.toml',
+  '.sh',
+  '.rules',
+]);
+
+const INCLUDE_BASENAMES = new Set(['Dockerfile']);
 
 const EXCLUDE_FILES = new Set(['.env.example', 'package-lock.json', 'secret-scan.js']);
 
@@ -44,7 +70,10 @@ function walkDir(dir, results = []) {
     const fullPath = path.join(dir, entry.name);
     if (entry.isDirectory()) {
       walkDir(fullPath, results);
-    } else if (INCLUDE_EXTENSIONS.has(path.extname(entry.name)) && !EXCLUDE_FILES.has(entry.name)) {
+    } else if (
+      (INCLUDE_EXTENSIONS.has(path.extname(entry.name)) || INCLUDE_BASENAMES.has(entry.name)) &&
+      !EXCLUDE_FILES.has(entry.name)
+    ) {
       results.push(fullPath);
     }
   }
@@ -61,10 +90,11 @@ for (const file of files) {
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
-    // Skip comments and pattern definitions
+    const trimmed = line.trim();
     if (
-      line.trim().startsWith('//') ||
-      line.trim().startsWith('*') ||
+      trimmed.startsWith('//') ||
+      trimmed.startsWith('*') ||
+      trimmed.startsWith('#') ||
       line.includes('.default(') ||
       line.includes('.optional()') ||
       line.includes('z.string()') ||
@@ -73,11 +103,10 @@ for (const file of files) {
       continue;
     }
 
-    for (const pattern of PATTERNS) {
-      pattern.lastIndex = 0;
-      if (pattern.test(line)) {
+    for (const { name, regex } of PATTERNS) {
+      if (regex.test(line)) {
         const relPath = path.relative(root, file);
-        console.log(`⚠️ MATCH FOUND in ${relPath}:${i + 1} -> ${line.substring(0, 80)}`);
+        console.log(`MATCH FOUND (${name}) in ${relPath}:${i + 1}`);
         found = true;
       }
     }
