@@ -28,10 +28,14 @@ const envSchema = z.object({
   NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID: z.string().optional(),
   NEXT_PUBLIC_FIREBASE_APP_ID: z.string().optional(),
 
-  // Phase 3 Gemini / Vertex AI Configuration
+  // Phase 13B Gemini / Vertex AI Configuration (@google/genai)
+  // No hardcoded unverified production model default: leave unset to use honest fallback until verified.
   GCP_PROJECT_ID: z.string().default('legalease-ai-78a55'),
   GCP_LOCATION: z.string().default('us-central1'),
-  VERTEX_AI_MODEL: z.string().default('gemini-1.5-pro'),
+  VERTEX_AI_MODEL: z.string().optional(),
+  AI_MAX_RETRIES: z.coerce.number().int().min(0).max(3).default(2),
+  AI_TIMEOUT_MS: z.coerce.number().int().min(1000).max(60000).default(25000),
+  AI_MAX_INPUT_CHARS: z.coerce.number().int().min(1000).max(200000).default(60000),
 });
 
 export function validateEnv(customEnv?: Record<string, unknown>) {

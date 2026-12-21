@@ -179,8 +179,8 @@ test('AI Audit - AIService explicitly flags fallback outputs and non-billing ser
   assert.equal(explanation.analysisMode, 'fallback');
 
   const aiStatus = new AIService().getServiceStatus();
-  assert.equal(aiStatus.sdkPackage, '@google-cloud/vertexai');
-  assert.equal(aiStatus.sdkDeprecated, true);
+  assert.equal(aiStatus.sdkPackage, '@google/genai');
+  assert.equal(aiStatus.sdkDeprecated, false);
 });
 
 test('Frontend Filters & Settings - filter mapping aligns with ProcessingStatus and fake account deletion is removed', () => {

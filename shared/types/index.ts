@@ -74,6 +74,7 @@ export interface ClauseItem {
   name: string;
   description: string;
   originalText?: string;
+  citationVerified?: boolean;
   page?: number;
   section?: string;
   riskLevel: RiskLevel;
@@ -126,6 +127,7 @@ export interface AnalysisOutput {
   grounded: boolean;
   uncertaintyNotes?: string[];
   unpresentInformation?: string[];
+  unverifiedCitationsCount?: number;
 }
 
 export interface AnalysisDocumentRecord {
@@ -137,6 +139,8 @@ export interface AnalysisDocumentRecord {
   modelName: string;
   analysisMode?: 'ai' | 'fallback';
   isFallback?: boolean;
+  partialAnalysis?: boolean;
+  providerStatus?: string;
   promptTokens?: number;
   candidateTokens?: number;
   results: AnalysisOutput;
@@ -150,6 +154,7 @@ export interface QASourceItem {
   text: string;
   section?: string;
   page?: number;
+  citationVerified?: boolean;
 }
 
 export interface QASessionRecord {
@@ -164,6 +169,7 @@ export interface QASessionRecord {
   modelName?: string;
   isFallback?: boolean;
   analysisMode?: 'ai' | 'fallback';
+  providerStatus?: string;
   timestamp: string;
   disclaimer: string;
 }
@@ -177,6 +183,8 @@ export interface ComparisonDifference {
   title: string;
   docAText?: string;
   docBText?: string;
+  docACitationVerified?: boolean;
+  docBCitationVerified?: boolean;
   explanation: string;
   riskImpact: RiskLevel;
   section?: string;
@@ -193,6 +201,8 @@ export interface ComparisonOutput {
   modelName?: string;
   isFallback?: boolean;
   analysisMode?: 'ai' | 'fallback';
+  providerStatus?: string;
+  partialAnalysis?: boolean;
   disclaimer: string;
 }
 
@@ -214,8 +224,10 @@ export interface ExplainClauseOutput {
   whyItMatters: string;
   whatToClarify: string[];
   sourceReference?: string;
+  citationVerified?: boolean;
   modelName?: string;
   isFallback?: boolean;
   analysisMode?: 'ai' | 'fallback';
+  providerStatus?: string;
   disclaimer: string;
 }

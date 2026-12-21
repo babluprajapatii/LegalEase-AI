@@ -75,7 +75,7 @@ test('Zod v4 migration - AI schemas apply defaults on undefined and reject inval
   );
 
   const qa = qaResponseSchema.parse({ answer: 'Rent is $2,000.' });
-  assert.equal(qa.confidence, 'moderately confident');
+  assert.equal(qa.confidence, 'limited information');
   assert.equal(qa.isNotPresent, false);
   assert.deepEqual(qa.sources, []);
 

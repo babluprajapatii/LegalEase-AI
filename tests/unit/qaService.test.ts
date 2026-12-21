@@ -21,7 +21,7 @@ Section 4. Maintenance and Repairs. Tenant is responsible for minor repairs unde
     chunks.some((c) => c.text.includes('Rent is $3,000') || c.text.includes('grace period')),
   );
   assert.ok(chunks[0].section);
-  assert.ok(typeof chunks[0].page === 'number');
+  assert.equal(chunks[0].page, undefined);
 });
 
 test('qaService - prompt fencing sanitizes user question prompt injection tags', () => {

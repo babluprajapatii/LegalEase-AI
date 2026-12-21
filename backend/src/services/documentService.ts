@@ -484,6 +484,7 @@ export class DocumentService {
         userId,
         doc.extractedText || '',
         doc.filename,
+        { maxPages: doc.pageCount },
       );
 
       await this.firestoreService.createAnalysis(record);
@@ -541,6 +542,7 @@ export class DocumentService {
       doc.extractedText,
       question,
       doc.filename,
+      { maxPages: doc.pageCount },
     );
 
     const record = {
@@ -555,6 +557,7 @@ export class DocumentService {
       modelName: qaResult.modelName,
       isFallback: qaResult.isFallback,
       analysisMode: qaResult.analysisMode,
+      providerStatus: qaResult.providerStatus,
       timestamp: new Date().toISOString(),
       disclaimer: qaResult.disclaimer,
     };
@@ -600,6 +603,7 @@ export class DocumentService {
       doc1.filename,
       doc2.extractedText,
       doc2.filename,
+      `${userId}:${documentId1}:${documentId2}:compare`,
     );
 
     const record = {
