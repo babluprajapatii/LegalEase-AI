@@ -8,41 +8,35 @@ service cloud.firestore {
     }
 
     // ─── Users collection ──────────────────────────────────────
-    // Users can only read/write their own profile document.
+    // Backend Admin SDK owns user profile writes via POST /api/users/me.
     match /users/{userId} {
-      allow read, update: if request.auth != null && request.auth.uid == userId;
-      allow create: if request.auth != null && request.auth.uid == userId;
-      allow delete: if false; // Account deletion handled server-side
+      allow read: if request.auth != null && request.auth.uid == userId;
+      allow create, update, delete: if false;
     }
 
     // ─── Documents collection ──────────────────────────────────
-    // Users can only access documents they own (userId field must match auth uid).
+    // Backend Admin SDK owns document metadata, including owner and storage path.
     match /documents/{documentId} {
       allow read: if request.auth != null && resource.data.userId == request.auth.uid;
-      // The API owns document metadata, including the owner and storage path.
       allow create, update, delete: if false;
     }
 
     // ─── Analysis results ──────────────────────────────────────
-    // Users can only read analysis results for their own documents.
     match /analyses/{analysisId} {
       allow read: if request.auth != null && resource.data.userId == request.auth.uid;
-      allow create, update: if false; // Only backend (Admin SDK) writes analyses
-      allow delete: if false;         // Only backend (Admin SDK) deletes analyses
+      allow create, update, delete: if false;
     }
 
     // ─── Q&A sessions ──────────────────────────────────────────
     match /qa_sessions/{qaId} {
       allow read: if request.auth != null && resource.data.userId == request.auth.uid;
-      allow create, update: if false; // Only backend (Admin SDK) writes Q&A sessions
-      allow delete: if false;
+      allow create, update, delete: if false;
     }
 
     // ─── Comparisons ───────────────────────────────────────────
     match /comparisons/{comparisonId} {
       allow read: if request.auth != null && resource.data.userId == request.auth.uid;
-      allow create, update: if false; // Only backend (Admin SDK) writes comparisons
-      allow delete: if false;
+      allow create, update, delete: if false;
     }
   }
 }
