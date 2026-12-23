@@ -1,6 +1,14 @@
 import { getFirestoreDb } from '../config/firebase';
 import { env } from '../config/env';
 import { formatSafeError, logger } from '../utils/logging';
+import { splitTextByUtf8Bytes } from '../utils/textChunking';
+import {
+  buildChunkAad,
+  decryptTextChunk,
+  encryptTextChunk,
+  resolveEncryptionKeyring,
+  type EncryptedTextEnvelope,
+} from '../utils/textEncryption';
 import {
   DocumentMetadata,
   AnalysisDocumentRecord,
@@ -10,12 +18,34 @@ import {
 
 export interface ExtendedDocumentMetadata extends DocumentMetadata {
   storagePath?: string;
+  storageMode?: 'firestore_text_only' | 'gcs';
   pageCount?: number;
   wordCount?: number;
   chunksCount?: number;
-  extractedText?: string; // Never persisted to Firestore per rules.md §19
+  textChunkCount?: number;
+  extractedTextBytes?: number;
+  textEncoding?: 'aes-256-gcm';
+  keyId?: string;
+  extractedText?: string; // Never persisted inline on documents/{id}; stored encrypted in text_chunks subcollection
   errorMessage?: string;
   updatedAt?: Date;
+}
+
+export interface EncryptedTextChunkRecord extends EncryptedTextEnvelope {
+  documentId: string;
+  userId: string;
+  chunkIndex: number;
+  byteLength: number;
+  charCount: number;
+  wordCount: number;
+  createdAt: string;
+}
+
+export interface DailyFirestoreUsage {
+  dateUtc: string;
+  reads: number;
+  writes: number;
+  deletes: number;
 }
 
 /**
@@ -145,7 +175,41 @@ export async function fetchQueryWithPagination(
 
 export class FirestoreService {
   private inMemoryStore: Map<string, ExtendedDocumentMetadata> = new Map();
-  private userStore: Map<string, { uid: string; email?: string; updatedAt: Date }> = new Map();
+  private userStore: Map<
+    string,
+    { uid: string; email?: string; activeDocumentCount?: number; updatedAt: Date }
+  > = new Map();
+  private encryptedChunkStore: Map<string, EncryptedTextChunkRecord[]> = new Map();
+  private usage: DailyFirestoreUsage = {
+    dateUtc: new Date().toISOString().slice(0, 10),
+    reads: 0,
+    writes: 0,
+    deletes: 0,
+  };
+
+  private recordUsage(kind: 'reads' | 'writes' | 'deletes', count = 1): void {
+    const today = new Date().toISOString().slice(0, 10);
+    if (this.usage.dateUtc !== today) {
+      this.usage = { dateUtc: today, reads: 0, writes: 0, deletes: 0 };
+    }
+    this.usage[kind] += count;
+  }
+
+  public getDailyUsage(): DailyFirestoreUsage {
+    const today = new Date().toISOString().slice(0, 10);
+    if (this.usage.dateUtc !== today) {
+      this.usage = { dateUtc: today, reads: 0, writes: 0, deletes: 0 };
+    }
+    return { ...this.usage };
+  }
+
+  /**
+   * Clears in-memory plaintext caches for tests simulating a backend restart,
+   * while preserving encrypted Firestore chunk records.
+   */
+  public clearInMemoryMetadataOnlyForTests(): void {
+    this.inMemoryStore.clear();
+  }
 
   private isProductionRuntime(): boolean {
     return (process.env.NODE_ENV || env.NODE_ENV) === 'production';
@@ -411,11 +475,330 @@ export class FirestoreService {
   }
 
   /**
-   * Deletes a document metadata record and associated derived records.
+   * Creates a document metadata record atomically while enforcing the per-user
+   * active document quota (default 50 on Spark tier) under concurrent requests.
+   */
+  async createDocumentWithQuota(
+    metadata: ExtendedDocumentMetadata,
+    maxDocumentsPerUser: number,
+  ): Promise<ExtendedDocumentMetadata> {
+    const record: ExtendedDocumentMetadata = {
+      ...metadata,
+      uploadDate: metadata.uploadDate || new Date(),
+      updatedAt: new Date(),
+    };
+
+    if (this.isFirestoreAvailable() || this.isProductionRuntime()) {
+      try {
+        const db = this.getProductionDatabaseOrThrow('createDocumentWithQuota');
+        const userRef = db.collection('users').doc(record.userId);
+        const docRef = db.collection('documents').doc(record.id);
+        const firestoreRecord = sanitizeDocumentForFirestore({
+          ...record,
+          uploadDate: record.uploadDate.toISOString(),
+          updatedAt: (record.updatedAt || new Date()).toISOString(),
+        });
+
+        await db.runTransaction(async (tx) => {
+          const userSnap = await tx.get(userRef);
+          this.recordUsage('reads', 1);
+          const storedCount = userSnap.exists
+            ? (userSnap.data()?.activeDocumentCount as number | undefined)
+            : undefined;
+
+          let currentCount = typeof storedCount === 'number' ? storedCount : 0;
+          if (typeof storedCount !== 'number') {
+            const countSnap = await tx.get(
+              db.collection('documents').where('userId', '==', record.userId).limit(maxDocumentsPerUser),
+            );
+            currentCount = countSnap.size;
+            this.recordUsage('reads', Math.max(1, countSnap.size));
+          }
+
+          if (currentCount >= maxDocumentsPerUser) {
+            throw new Error(
+              `quota_exceeded: Active document limit (${maxDocumentsPerUser}) reached. Delete an existing document before uploading a new one.`,
+            );
+          }
+
+          tx.set(docRef, firestoreRecord);
+          tx.set(
+            userRef,
+            {
+              uid: record.userId,
+              activeDocumentCount: currentCount + 1,
+              updatedAt: new Date().toISOString(),
+            },
+            { merge: true },
+          );
+          this.recordUsage('writes', 2);
+        });
+
+        if (!this.isProductionRuntime()) {
+          this.inMemoryStore.set(record.id, record);
+        }
+
+        logger.info('Document metadata created within user quota', {
+          documentId: record.id,
+          userId: record.userId,
+          maxDocumentsPerUser,
+        });
+        return record;
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : String(error);
+        if (msg.includes('quota_exceeded')) {
+          throw error;
+        }
+        logger.warn('Firestore quota-checked create document failed', {
+          documentId: record.id,
+          error: formatSafeError(error),
+        });
+        if (this.isProductionRuntime()) {
+          throw new Error('database_unavailable: Failed to persist document metadata');
+        }
+      }
+    }
+
+    // Synchronous check-and-insert for non-production in-memory store (race-free in Node single thread)
+    let activeCount = 0;
+    for (const doc of this.inMemoryStore.values()) {
+      if (doc.userId === record.userId) {
+        activeCount += 1;
+      }
+    }
+    if (activeCount >= maxDocumentsPerUser) {
+      throw new Error(
+        `quota_exceeded: Active document limit (${maxDocumentsPerUser}) reached. Delete an existing document before uploading a new one.`,
+      );
+    }
+    this.inMemoryStore.set(record.id, record);
+    return record;
+  }
+
+  /**
+   * Atomically encrypts extracted text with AES-256-GCM (unique 96-bit IV + AAD
+   * bound to userId:documentId:chunkIndex) and writes UTF-8 byte-bounded chunks
+   * to `documents/{documentId}/text_chunks/{chunkId}` alongside parent completion metadata.
+   */
+  async saveEncryptedTextChunks(
+    documentId: string,
+    userId: string,
+    plaintext: string,
+    parentUpdates: Partial<ExtendedDocumentMetadata>,
+    options: { maxChunkBytes?: number; maxTotalBytes?: number } = {},
+  ): Promise<{ chunkCount: number; totalBytes: number; keyId: string }> {
+    const keyring = resolveEncryptionKeyring(process.env);
+    const { chunks, totalBytes } = splitTextByUtf8Bytes(plaintext, {
+      maxChunkBytes: options.maxChunkBytes ?? env.MAX_TEXT_CHUNK_BYTES,
+      maxTotalBytes: options.maxTotalBytes ?? env.MAX_EXTRACTED_TEXT_BYTES,
+    });
+
+    if (chunks.length === 0) {
+      throw new Error('Empty or unextractable document content.');
+    }
+
+    const nowIso = new Date().toISOString();
+    const encryptedRecords: EncryptedTextChunkRecord[] = chunks.map((chunk) => {
+      const aad = buildChunkAad(userId, documentId, chunk.chunkIndex);
+      const envPayload = encryptTextChunk(chunk.text, {
+        key: keyring.primaryKey,
+        keyId: keyring.primaryKeyId,
+        aad,
+      });
+      return {
+        ...envPayload,
+        documentId,
+        userId,
+        chunkIndex: chunk.chunkIndex,
+        byteLength: chunk.byteLength,
+        charCount: chunk.charCount,
+        wordCount: chunk.wordCount,
+        createdAt: nowIso,
+      };
+    });
+
+    const completionFields: Partial<ExtendedDocumentMetadata> = {
+      ...parentUpdates,
+      processingStatus: parentUpdates.processingStatus,
+      storageMode: 'firestore_text_only',
+      textEncoding: 'aes-256-gcm',
+      textChunkCount: encryptedRecords.length,
+      extractedTextBytes: totalBytes,
+      keyId: keyring.primaryKeyId,
+      updatedAt: new Date(),
+    };
+
+    if (this.isFirestoreAvailable() || this.isProductionRuntime()) {
+      try {
+        const db = this.getProductionDatabaseOrThrow('saveEncryptedTextChunks');
+        const chunksCollection = db.collection('documents').doc(documentId).collection('text_chunks');
+
+        // Clean up any stale chunks from prior interrupted attempts before atomic batch commit.
+        const staleRes = await deleteQueryInBatches(
+          db as unknown as { batch(): MinimalBatchLike },
+          chunksCollection as unknown as MinimalQueryLike,
+        );
+        if (staleRes.capped) {
+          throw new Error(
+            'partial_delete_incomplete: Stale text chunks exceeded cleanup limit during retry',
+          );
+        }
+
+        const batch = db.batch();
+        for (const rec of encryptedRecords) {
+          const chunkId = `chunk_${String(rec.chunkIndex).padStart(4, '0')}`;
+          batch.set(chunksCollection.doc(chunkId), rec);
+        }
+
+        const sanitizedParent = sanitizeDocumentForFirestore({
+          ...completionFields,
+          updatedAt: nowIso,
+        });
+        batch.update(db.collection('documents').doc(documentId), sanitizedParent);
+        await batch.commit();
+        this.recordUsage('writes', encryptedRecords.length + 1);
+
+        if (!this.isProductionRuntime()) {
+          this.encryptedChunkStore.set(documentId, encryptedRecords);
+          const existing = this.inMemoryStore.get(documentId);
+          if (existing) {
+            this.inMemoryStore.set(documentId, { ...existing, ...completionFields });
+          }
+        }
+
+        logger.info('Encrypted text chunks committed to Firestore', {
+          documentId,
+          userId,
+          chunkCount: encryptedRecords.length,
+          totalBytes,
+          keyId: keyring.primaryKeyId,
+        });
+
+        return {
+          chunkCount: encryptedRecords.length,
+          totalBytes,
+          keyId: keyring.primaryKeyId,
+        };
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : String(error);
+        if (
+          msg.includes('partial_delete_incomplete') ||
+          msg.includes('encryption_config_error') ||
+          msg.includes('extraction_limit_exceeded')
+        ) {
+          throw error;
+        }
+        logger.warn('Firestore saveEncryptedTextChunks failed', {
+          documentId,
+          error: formatSafeError(error),
+        });
+        if (this.isProductionRuntime()) {
+          throw new Error('database_unavailable: Failed to persist encrypted document text');
+        }
+      }
+    }
+
+    this.encryptedChunkStore.set(documentId, encryptedRecords);
+    const existing = this.inMemoryStore.get(documentId);
+    if (existing) {
+      this.inMemoryStore.set(documentId, { ...existing, ...completionFields });
+    }
+    this.recordUsage('writes', encryptedRecords.length + 1);
+
+    return {
+      chunkCount: encryptedRecords.length,
+      totalBytes,
+      keyId: keyring.primaryKeyId,
+    };
+  }
+
+  /**
+   * Loads and decrypts all text chunks for a document after verifying parent and
+   * chunk ownership, completeness, and AES-256-GCM authentication with bound AAD.
+   */
+  async getDecryptedExtractedText(
+    documentId: string,
+    userId: string,
+    expectedChunkCount?: number,
+  ): Promise<string | null> {
+    const keyring = resolveEncryptionKeyring(process.env);
+    let chunkRecords: EncryptedTextChunkRecord[] = [];
+
+    if (this.isFirestoreAvailable() || this.isProductionRuntime()) {
+      try {
+        const db = this.getProductionDatabaseOrThrow('getDecryptedExtractedText');
+        const { docs: snapshots, truncated } = await fetchQueryWithPagination(
+          db
+            .collection('documents')
+            .doc(documentId)
+            .collection('text_chunks') as unknown as MinimalQueryLike,
+          50,
+          100,
+        );
+        this.recordUsage('reads', Math.max(1, snapshots.length));
+        if (truncated) {
+          throw new Error('incomplete_text_chunks: Document chunk count exceeded safe read cap');
+        }
+        chunkRecords = snapshots.map((s) => s.data() as unknown as EncryptedTextChunkRecord);
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : String(error);
+        if (msg.includes('incomplete_text_chunks') || msg.includes('encryption_config_error')) {
+          throw error;
+        }
+        logger.warn('Firestore getDecryptedExtractedText failed', {
+          documentId,
+          error: formatSafeError(error),
+        });
+        if (this.isProductionRuntime()) {
+          throw new Error('database_unavailable: Failed to retrieve encrypted document text');
+        }
+      }
+    } else {
+      chunkRecords = [...(this.encryptedChunkStore.get(documentId) || [])];
+      this.recordUsage('reads', Math.max(1, chunkRecords.length));
+    }
+
+    if (chunkRecords.length === 0) {
+      return null;
+    }
+
+    chunkRecords.sort((a, b) => a.chunkIndex - b.chunkIndex);
+
+    if (expectedChunkCount !== undefined && chunkRecords.length !== expectedChunkCount) {
+      throw new Error(
+        `incomplete_text_chunks: Expected ${expectedChunkCount} text chunks but found ${chunkRecords.length}`,
+      );
+    }
+
+    const plaintextParts: string[] = [];
+    for (let expectedIdx = 0; expectedIdx < chunkRecords.length; expectedIdx++) {
+      const rec = chunkRecords[expectedIdx];
+      if (rec.userId !== userId || rec.documentId !== documentId) {
+        throw new Error('Access denied: text chunk ownership verification failed');
+      }
+      if (rec.chunkIndex !== expectedIdx) {
+        throw new Error(
+          `incomplete_text_chunks: Missing text chunk at index ${expectedIdx} for document ${documentId}`,
+        );
+      }
+      const aad = buildChunkAad(userId, documentId, rec.chunkIndex);
+      plaintextParts.push(decryptTextChunk(rec, { keyring, aad }));
+    }
+
+    return plaintextParts.join('');
+  }
+
+  /**
+   * Deletes a document metadata record, its encrypted text_chunks subcollection,
+   * and all associated derived records, then decrements the user's quota counter.
    */
   async deleteDocument(id: string): Promise<void> {
+    let ownerUid: string | undefined;
+
     if (!this.isProductionRuntime()) {
+      ownerUid = this.inMemoryStore.get(id)?.userId;
       this.inMemoryStore.delete(id);
+      this.encryptedChunkStore.delete(id);
       for (const [key, analysis] of this.analysisStore.entries()) {
         if (analysis?.documentId === id) {
           this.analysisStore.delete(key);
@@ -436,8 +819,22 @@ export class FirestoreService {
     if (this.isFirestoreAvailable() || this.isProductionRuntime()) {
       try {
         const db = this.getProductionDatabaseOrThrow('deleteDocument');
+        const docRef = db.collection('documents').doc(id);
+        const docSnap = await docRef.get();
+        this.recordUsage('reads', 1);
+        if (docSnap.exists) {
+          const data = docSnap.data() as Record<string, unknown> | undefined;
+          if (typeof data?.userId === 'string') {
+            ownerUid = data.userId;
+          }
+        }
+
         const batchDb = db as unknown as { batch(): MinimalBatchLike };
-        const [analysesRes, qaRes, cmp1Res, cmp2Res] = await Promise.all([
+        const [chunksRes, analysesRes, qaRes, cmp1Res, cmp2Res] = await Promise.all([
+          deleteQueryInBatches(
+            batchDb,
+            docRef.collection('text_chunks') as unknown as MinimalQueryLike,
+          ),
           deleteQueryInBatches(
             batchDb,
             db.collection('analyses').where('documentId', '==', id) as unknown as MinimalQueryLike,
@@ -462,11 +859,18 @@ export class FirestoreService {
           ),
         ]);
 
-        if (analysesRes.capped || qaRes.capped || cmp1Res.capped || cmp2Res.capped) {
+        if (
+          chunksRes.capped ||
+          analysesRes.capped ||
+          qaRes.capped ||
+          cmp1Res.capped ||
+          cmp2Res.capped
+        ) {
           logger.warn(
             'Cascade delete reached batch safety cap; preserving document metadata for retry',
             {
               documentId: id,
+              chunksRes,
               analysesRes,
               qaRes,
               cmp1Res,
@@ -478,10 +882,37 @@ export class FirestoreService {
           );
         }
 
-        await db.collection('documents').doc(id).delete();
+        await docRef.delete();
+        this.recordUsage(
+          'deletes',
+          1 +
+            chunksRes.deletedCount +
+            analysesRes.deletedCount +
+            qaRes.deletedCount +
+            cmp1Res.deletedCount +
+            cmp2Res.deletedCount,
+        );
+
+        if (ownerUid) {
+          const userRef = db.collection('users').doc(ownerUid);
+          await db.runTransaction(async (tx) => {
+            const userSnap = await tx.get(userRef);
+            if (!userSnap.exists) return;
+            const current = userSnap.data()?.activeDocumentCount;
+            if (typeof current === 'number' && current > 0) {
+              tx.set(
+                userRef,
+                { activeDocumentCount: current - 1, updatedAt: new Date().toISOString() },
+                { merge: true },
+              );
+              this.recordUsage('writes', 1);
+            }
+          });
+        }
 
         logger.info('Document metadata deleted from Firestore', {
           documentId: id,
+          deletedChunks: chunksRes.deletedCount,
           deletedAnalyses: analysesRes.deletedCount,
           deletedQaSessions: qaRes.deletedCount,
           deletedComparisons: cmp1Res.deletedCount + cmp2Res.deletedCount,

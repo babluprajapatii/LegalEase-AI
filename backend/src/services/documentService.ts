@@ -1,5 +1,7 @@
 import { randomUUID as uuidv4 } from 'node:crypto';
+import { env } from '../config/env';
 import { formatSafeError, logger } from '../utils/logging';
+import { resolveEncryptionKeyring } from '../utils/textEncryption';
 import {
   DocumentMetadata,
   ProcessingStatus,
@@ -20,12 +22,72 @@ export class DocumentService {
   private firestoreService: FirestoreService;
   private aiService: AIService;
 
-  // rules.md §19: document text is NEVER persisted to Firestore (metadata only).
-  // Extracted text lives in this process-memory map so analysis/QA/compare can
-  // reach it without leaking document contents into the database.
+  // rules.md §19: raw binary files are never persisted to Firestore. In default
+  // `firestore_text_only` mode, extracted text is persisted encrypted in
+  // `documents/{id}/text_chunks/{chunkId}`; this bounded map caches decrypted text.
   private extractedTextStore = new Map<string, string>();
   private static readonly MAX_EXTRACTED_CACHE_ENTRIES = 100;
   private static readonly MAX_UPLOAD_SIZE_BYTES = 10 * 1024 * 1024;
+  private activeExtractions = 0;
+  private extractionQueue: Array<() => void> = [];
+
+  private getStorageMode(): 'firestore_text_only' | 'gcs' {
+    const mode = process.env.STORAGE_MODE || env.STORAGE_MODE;
+    return mode === 'gcs' ? 'gcs' : 'firestore_text_only';
+  }
+
+  private getMaxDocumentsPerUser(): number {
+    const raw = process.env.MAX_DOCUMENTS_PER_USER;
+    if (raw) {
+      const parsed = Number.parseInt(raw, 10);
+      if (Number.isFinite(parsed) && parsed > 0) return parsed;
+    }
+    return env.MAX_DOCUMENTS_PER_USER;
+  }
+
+  private async withExtractionSlot<T>(fn: () => Promise<T>): Promise<T> {
+    const maxConcurrent = Math.max(
+      1,
+      Number.parseInt(process.env.MAX_CONCURRENT_EXTRACTIONS || '', 10) ||
+        env.MAX_CONCURRENT_EXTRACTIONS,
+    );
+
+    if (this.activeExtractions >= maxConcurrent) {
+      await new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(() => {
+          const idx = this.extractionQueue.indexOf(wake);
+          if (idx >= 0) this.extractionQueue.splice(idx, 1);
+          reject(
+            new Error(
+              'server_busy: Document extraction queue is full. Please retry in a few seconds.',
+            ),
+          );
+        }, 10_000);
+        const wake = () => {
+          clearTimeout(timer);
+          resolve();
+        };
+        this.extractionQueue.push(wake);
+      });
+    }
+
+    this.activeExtractions += 1;
+    try {
+      return await fn();
+    } finally {
+      this.activeExtractions = Math.max(0, this.activeExtractions - 1);
+      const next = this.extractionQueue.shift();
+      if (next) next();
+    }
+  }
+
+  public clearExtractedCacheForTests(): void {
+    this.extractedTextStore.clear();
+  }
+
+  public getDailyFirestoreUsage() {
+    return this.firestoreService.getDailyUsage();
+  }
 
   private setExtractedText(documentId: string, text: string): void {
     if (this.extractedTextStore.has(documentId)) {
@@ -153,13 +215,17 @@ export class DocumentService {
   }
 
   /**
-   * Initiates document upload: validates metadata, generates GCS signed upload URL, creates Firestore metadata entry.
+   * Initiates document upload: validates metadata, enforces per-user document quota,
+   * returns direct binary upload info in `firestore_text_only` mode (zero GCS calls)
+   * or a v4 signed GCS upload URL when `STORAGE_MODE=gcs`.
    */
   async initiateUpload(
     userId: string,
     input: { filename: string; contentType: string; size: number },
   ): Promise<{
     documentId: string;
+    uploadMode: 'direct_binary' | 'gcs_signed_url';
+    uploadUrl?: string;
     signedUploadUrl: string;
     storagePath: string;
     processingStatus: ProcessingStatus;
@@ -170,31 +236,42 @@ export class DocumentService {
       throw new Error(`Validation failed: ${validation.errors.join(', ')}`);
     }
 
+    const storageMode = this.getStorageMode();
     const documentId = `doc_${uuidv4()}`;
     const sanitizedFilename = this.sanitizeFilename(input.filename);
 
     let signedUploadUrl = '';
-    let storagePath = `users/${userId}/documents/${documentId}/original`;
+    let storagePath = '';
+    let uploadMode: 'direct_binary' | 'gcs_signed_url' = 'direct_binary';
+    let uploadUrl: string | undefined;
 
-    try {
-      const urlResult = await this.storageService.generateSignedUploadUrl(
-        userId,
-        documentId,
-        input.contentType,
-      );
-      signedUploadUrl = urlResult.signedUrl;
-      storagePath = urlResult.storagePath;
-    } catch (error) {
-      logger.warn('Failed to generate GCS signed upload URL', {
-        documentId,
-        error: formatSafeError(error),
-      });
-      if ((process.env.NODE_ENV || 'development') === 'production') {
-        throw new Error(
-          'storage_unavailable: Unable to generate secure Cloud Storage upload URL',
+    if (storageMode === 'gcs') {
+      uploadMode = 'gcs_signed_url';
+      storagePath = `users/${userId}/documents/${documentId}/original`;
+      try {
+        const urlResult = await this.storageService.generateSignedUploadUrl(
+          userId,
+          documentId,
+          input.contentType,
         );
+        signedUploadUrl = urlResult.signedUrl;
+        storagePath = urlResult.storagePath;
+      } catch (error) {
+        logger.warn('Failed to generate GCS signed upload URL', {
+          documentId,
+          error: formatSafeError(error),
+        });
+        if ((process.env.NODE_ENV || 'development') === 'production') {
+          throw new Error(
+            'storage_unavailable: Unable to generate secure Cloud Storage upload URL',
+          );
+        }
+        signedUploadUrl = `http://localhost:3001/api/documents/${documentId}/mock-upload`;
       }
-      signedUploadUrl = `http://localhost:3001/api/documents/${documentId}/mock-upload`;
+    } else {
+      // Fail fast before creating metadata or consuming quota when encryption is unconfigured.
+      resolveEncryptionKeyring(process.env);
+      uploadUrl = `/api/documents/${documentId}/upload-binary`;
     }
 
     const metadata: ExtendedDocumentMetadata = {
@@ -205,16 +282,24 @@ export class DocumentService {
       size: input.size,
       uploadDate: new Date(),
       processingStatus: ProcessingStatus.UPLOADING,
-      storagePath,
+      storageMode,
+      ...(storagePath ? { storagePath } : {}),
       analysisIds: [],
     };
 
-    await this.firestoreService.createDocument(metadata);
+    await this.firestoreService.createDocumentWithQuota(metadata, this.getMaxDocumentsPerUser());
 
-    logger.info('Document upload initiated', { documentId, userId, filename: sanitizedFilename });
+    logger.info('Document upload initiated', {
+      documentId,
+      userId,
+      filename: sanitizedFilename,
+      storageMode,
+    });
 
     return {
       documentId,
+      uploadMode,
+      ...(uploadUrl ? { uploadUrl } : {}),
       signedUploadUrl,
       storagePath,
       processingStatus: metadata.processingStatus,
@@ -223,7 +308,9 @@ export class DocumentService {
   }
 
   /**
-   * Confirms direct upload and triggers extraction & processing pipeline.
+   * Confirms upload and runs ephemeral in-memory validation & text extraction.
+   * In `firestore_text_only` mode, persists AES-256-GCM encrypted text chunks
+   * to Firestore atomically and never retains raw binary files.
    */
   async confirmAndProcessUpload(
     documentId: string,
@@ -243,19 +330,20 @@ export class DocumentService {
       throw new Error('Document has already been processed and cannot be overwritten');
     }
 
-    const storagePath =
-      metadata.storagePath || `users/${userId}/documents/${documentId}/original`;
-    this.assertScopedStoragePath(storagePath, userId, documentId);
+    const storageMode = metadata.storageMode || this.getStorageMode();
+    let storagePath = '';
+    if (storageMode === 'gcs') {
+      storagePath = metadata.storagePath || `users/${userId}/documents/${documentId}/original`;
+      this.assertScopedStoragePath(storagePath, userId, documentId);
+    }
 
     // Step 1: Update status to validating
     await this.firestoreService.updateDocument(documentId, {
       processingStatus: ProcessingStatus.VALIDATING,
     });
 
-    // Step 2: Download buffer or use provided buffer.
-    // NOTE: GCS download errors are thrown (not silently set to FAILED) so the
-    // caller can detect them and retry with a server-side file buffer if needed.
-    let buffer: Buffer;
+    // Step 2: Obtain binary buffer transiently in memory (never written to disk or Firestore).
+    let buffer: Buffer | undefined;
     if (providedBuffer) {
       if (
         providedBuffer.length === 0 ||
@@ -264,19 +352,17 @@ export class DocumentService {
         throw new Error('Validation failed: file buffer must be between 1 byte and 10 MB');
       }
       buffer = providedBuffer;
-      // Upload the provided buffer to Cloud Storage server-side (best-effort, non-fatal).
-      try {
-        await this.storageService.uploadFileBuffer(storagePath, buffer, metadata.contentType);
-      } catch (uploadErr) {
-        logger.warn('Server-side buffer upload to GCS failed (non-fatal, continuing processing)', {
-          documentId,
-          error: uploadErr instanceof Error ? uploadErr.message : String(uploadErr),
-        });
+      if (storageMode === 'gcs') {
+        try {
+          await this.storageService.uploadFileBuffer(storagePath, buffer, metadata.contentType);
+        } catch (uploadErr) {
+          logger.warn('Server-side buffer upload to GCS failed (non-fatal, continuing processing)', {
+            documentId,
+            error: formatSafeError(uploadErr),
+          });
+        }
       }
-    } else {
-      // No buffer provided — attempt to download from GCS.
-      // If GCS is unavailable (e.g. local dev without credentials), throw so the
-      // handler returns 500 and the frontend can recover via the buffer fallback path.
+    } else if (storageMode === 'gcs') {
       try {
         buffer = await this.storageService.downloadFileBuffer(storagePath);
       } catch (downloadErr) {
@@ -285,10 +371,15 @@ export class DocumentService {
           'GCS download failed for document processing — re-throwing for caller to handle',
           { documentId, error: message },
         );
-        // Re-throw: this is a storage/infrastructure error, not a document content error.
-        // Do NOT set processingStatus=FAILED here — the document may be valid; storage is unreachable.
         throw new Error(`storage_unavailable: ${message}`);
       }
+    } else {
+      await this.firestoreService.updateDocument(documentId, {
+        processingStatus: ProcessingStatus.UPLOADING,
+      });
+      throw new Error(
+        'Validation failed: direct binary upload buffer is required in firestore_text_only mode',
+      );
     }
 
     try {
@@ -307,34 +398,62 @@ export class DocumentService {
         });
       }
 
-      // Step 4: Extract text & chunk
+      // Step 4: Extract text & chunk under bounded concurrency & timeout
       await this.firestoreService.updateDocument(documentId, {
         processingStatus: ProcessingStatus.EXTRACTING,
       });
 
-      const extracted = await this.extractionService.extractText(buffer, metadata.contentType);
-
-      // Step 5: Mark complete with metadata & chunks
-      // rules.md §19: store extracted text in-process memory, never in Firestore.
-      this.setExtractedText(documentId, extracted.text);
-
-      const firestoreUpdates: Partial<ExtendedDocumentMetadata> = {
-        processingStatus: ProcessingStatus.COMPLETE,
-        pageCount: extracted.pageCount,
-        wordCount: extracted.wordCount,
-        chunksCount: extracted.chunks.length,
-      };
-
-      const updatedMetadata = await this.firestoreService.updateDocument(
-        documentId,
-        firestoreUpdates,
+      const extracted = await this.withExtractionSlot(() =>
+        this.extractionService.extractText(buffer as Buffer, metadata.contentType, {
+          timeoutMs: env.EXTRACTION_TIMEOUT_MS,
+          maxTotalBytes: env.MAX_EXTRACTED_TEXT_BYTES,
+        }),
       );
+      // Drop binary buffer reference immediately after text extraction.
+      buffer = undefined;
 
-      // Merge in-memory extracted text so callers can use it without a separate DB read
+      // Step 5: Persist text durably (encrypted chunks in Firestore) or legacy GCS+RAM.
+      let updatedMetadata: ExtendedDocumentMetadata;
+      if (storageMode === 'firestore_text_only') {
+        const persisted = await this.firestoreService.saveEncryptedTextChunks(
+          documentId,
+          userId,
+          extracted.text,
+          {
+            processingStatus: ProcessingStatus.COMPLETE,
+            pageCount: extracted.pageCount,
+            wordCount: extracted.wordCount,
+            chunksCount: extracted.chunks.length,
+          },
+        );
+        this.setExtractedText(documentId, extracted.text);
+        updatedMetadata = (await this.firestoreService.getDocument(documentId)) || {
+          ...metadata,
+          processingStatus: ProcessingStatus.COMPLETE,
+          pageCount: extracted.pageCount,
+          wordCount: extracted.wordCount,
+          chunksCount: extracted.chunks.length,
+          textChunkCount: persisted.chunkCount,
+          extractedTextBytes: persisted.totalBytes,
+          textEncoding: 'aes-256-gcm',
+          keyId: persisted.keyId,
+        };
+      } else {
+        this.setExtractedText(documentId, extracted.text);
+        updatedMetadata = await this.firestoreService.updateDocument(documentId, {
+          processingStatus: ProcessingStatus.COMPLETE,
+          pageCount: extracted.pageCount,
+          wordCount: extracted.wordCount,
+          chunksCount: extracted.chunks.length,
+        });
+      }
+
+      // Merge in-memory extracted text for internal callers (HTTP route handlers strip this before sending).
       updatedMetadata.extractedText = extracted.text;
 
       logger.info('Document extraction & processing completed successfully', {
         documentId,
+        storageMode,
         pageCount: extracted.pageCount,
         wordCount: extracted.wordCount,
         chunksCount: extracted.chunks.length,
@@ -345,10 +464,20 @@ export class DocumentService {
       const safeErr = formatSafeError(error);
       logger.error('Document content processing failed', { documentId, error: safeErr });
 
+      if (
+        safeErr.message.includes('encryption_config_error') ||
+        safeErr.message.includes('server_busy') ||
+        safeErr.message.includes('database_unavailable')
+      ) {
+        throw error;
+      }
+
       return await this.firestoreService.updateDocument(documentId, {
         processingStatus: ProcessingStatus.FAILED,
         errorMessage: safeErr.message,
       });
+    } finally {
+      buffer = undefined;
     }
   }
 
@@ -392,8 +521,8 @@ export class DocumentService {
       throw new Error('Access denied: ownership verification failed');
     }
 
-    // rules.md §19: document text is never persisted to Firestore. Merge it
-    // from the in-memory store so analysis/QA/compare can access it.
+    // Merge cached decrypted extracted text for internal backend operations.
+    // HTTP route handlers explicitly strip `extractedText` before returning JSON.
     const inMemoryText = this.extractedTextStore.get(documentId);
     if (inMemoryText) {
       doc.extractedText = inMemoryText;
@@ -414,6 +543,30 @@ export class DocumentService {
     if (cached) {
       doc.extractedText = cached;
       return doc;
+    }
+
+    if (
+      doc.textEncoding === 'aes-256-gcm' ||
+      (!doc.storagePath && this.getStorageMode() === 'firestore_text_only')
+    ) {
+      try {
+        const decrypted = await this.firestoreService.getDecryptedExtractedText(
+          doc.id,
+          userId,
+          doc.textChunkCount,
+        );
+        if (decrypted) {
+          this.setExtractedText(doc.id, decrypted);
+          doc.extractedText = decrypted;
+          return doc;
+        }
+      } catch (recoverErr) {
+        logger.warn('Encrypted Firestore text chunk recovery failed', {
+          documentId: doc.id,
+          error: formatSafeError(recoverErr),
+        });
+        throw recoverErr;
+      }
     }
 
     if (doc.storagePath && doc.processingStatus === ProcessingStatus.COMPLETE) {
@@ -447,12 +600,13 @@ export class DocumentService {
   }
 
   /**
-   * Deletes document file from GCS, clears in-memory extracted text, and deletes metadata.
+   * Deletes document file from GCS (when configured), clears in-memory extracted text,
+   * and deletes metadata + encrypted text chunks + derived records from Firestore.
    */
   async deleteDocument(documentId: string, userId: string): Promise<void> {
     const doc = await this.getDocumentById(documentId, userId);
 
-    if (doc.storagePath) {
+    if (doc.storagePath && (doc.storageMode === 'gcs' || this.getStorageMode() === 'gcs')) {
       try {
         this.assertScopedStoragePath(doc.storagePath, userId, doc.id);
         await this.storageService.deleteStorageFile(doc.storagePath);

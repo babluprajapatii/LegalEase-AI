@@ -227,10 +227,13 @@ test('Phase 13C - getGCSBucket blocks live Cloud Storage calls in NODE_ENV=test'
 });
 
 test('Phase 13C - Isolated document pipeline supports PDF, DOCX, TXT and rejects edge cases', async () => {
+  const prevStorageMode = process.env.STORAGE_MODE;
   process.env.NODE_ENV = 'test';
-  const storage = new IsolatedStorageService();
-  const service = new DocumentService(storage);
-  const uid = 'phase13c_user_a';
+  process.env.STORAGE_MODE = 'gcs';
+  try {
+    const storage = new IsolatedStorageService();
+    const service = new DocumentService(storage);
+    const uid = 'phase13c_user_a';
 
   // PDF happy path
   const pdfBuf = createSyntheticPdf('Synthetic Lease Agreement monthly rent is 1800 dollars');
@@ -346,11 +349,17 @@ test('Phase 13C - Isolated document pipeline supports PDF, DOCX, TXT and rejects
   await service.deleteDocument(pdfInit.documentId, uid);
   assert.ok(storage.deleted.includes(pdfInit.storagePath));
   assert.equal(storage.objects.has(pdfInit.storagePath), false);
+  } finally {
+    if (prevStorageMode === undefined) delete process.env.STORAGE_MODE;
+    else process.env.STORAGE_MODE = prevStorageMode;
+  }
 });
 
 test('Phase 13C - Production signed URL failure and DB unavailability fail closed', async () => {
   const prevEnv = process.env.NODE_ENV;
+  const prevStorageMode = process.env.STORAGE_MODE;
   process.env.NODE_ENV = 'production';
+  process.env.STORAGE_MODE = 'gcs';
   try {
     const storage = new IsolatedStorageService();
     storage.failSignedUrl = true;
@@ -372,6 +381,8 @@ test('Phase 13C - Production signed URL failure and DB unavailability fail close
     );
   } finally {
     process.env.NODE_ENV = prevEnv;
+    if (prevStorageMode === undefined) delete process.env.STORAGE_MODE;
+    else process.env.STORAGE_MODE = prevStorageMode;
   }
 });
 

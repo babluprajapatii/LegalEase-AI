@@ -36,10 +36,12 @@ Existing consumer tools either lack strict grounding (leading to dangerous AI ha
    - Provides 1-click copyable attorney consultation questions tailored to identified document risks.
    - Tracks required information and missing document details before signing.
 
-5. **Document History & Secure Storage**
+5. **Document History & Spark-Tier Encrypted Storage**
    - Filter and search uploaded documents by filename, processing status (`analyzed`, `processing`, `uploaded`), and upload date.
-   - Interactive deletion modal with backend GCS file and Firestore record removal.
-   - Strict multi-tenant row/user-level authorization scoping (`ownerId == req.user.uid`).
+   - Default `STORAGE_MODE=firestore_text_only` runs on the free Firebase Spark plan without GCS/Blaze billing: uploaded binaries are processed temporarily in server memory and discarded, while extracted text (`<= 1 MiB` UTF-8) is chunked (`<= 200 KiB`) and stored in Firestore encrypted with backend-only AES-256-GCM (`documents/{id}/text_chunks/{chunkId}`, all direct client access denied).
+   - Optional `STORAGE_MODE=gcs` remains preserved behind a feature flag for Blaze/GCS deployments.
+   - Interactive deletion modal removes metadata, encrypted text chunks, derived analyses/Q&A/comparisons, and (in GCS mode) original files.
+   - Strict multi-tenant row/user-level authorization scoping (`ownerId == req.user.uid`) and configurable active-document quota (`MAX_DOCUMENTS_PER_USER=50`).
 
 6. **Responsible AI & Educational Safeguards**
    - Prominently displays non-advisory educational disclaimers across all reports and guidance screens.
@@ -56,8 +58,8 @@ Existing consumer tools either lack strict grounding (leading to dangerous AI ha
                       ▼
 [ Backend: Express.js (Node.js 24, Security Hardened) on Render ]
     ├── Authentication: Firebase Admin SDK 14.7.0 (ID Token Verification)
-    ├── Storage: Google Cloud Storage 8.4.0 (User-scoped GCS Buckets + v4 Signed URLs)
-    ├── Database: Google Cloud Firestore 9.4.1 (Paginated Metadata & Analysis Records)
+    ├── Storage Mode: firestore_text_only (Default, Spark-tier — ephemeral binary + AES-256-GCM chunks) | optional gcs (Google Cloud Storage 8.4.0)
+    ├── Database: Google Cloud Firestore 9.4.1 (Metadata, History, Quotas & Encrypted text_chunks)
     ├── AI Orchestration: @google/genai 3.12.0 on Vertex AI (model via VERTEX_AI_MODEL; honest fallback)
     └── Deployment: Render (Web Service, Dockerfile node:24-alpine)
 ```
@@ -99,8 +101,9 @@ LegalEase-AI/
 │   └── integration/          # Isolated pipeline, AI, logging, pagination & edge-case tests
 ├── scripts/
 │   └── secret-scan.js        # Automated secret scanner
-├── firestore.rules           # Production Firestore security rules
-├── storage.rules             # Production Cloud Storage security rules
+├── firestore.rules           # Production Firestore security rules (denies client writes & text_chunks)
+├── firestore.indexes.json    # Single-field index overrides disabling indexing on encrypted chunk fields
+├── storage.rules             # Optional Cloud Storage security rules (only used if STORAGE_MODE=gcs)
 ├── package.json              # Root workspace package.json
 └── README.md
 ```
@@ -196,8 +199,12 @@ Configure the following environment variables in your Render Dashboard under **E
 | `FIREBASE_PROJECT_ID` | GCP / Firebase Project ID | `legalease-ai-78a55` |
 | `FIREBASE_CLIENT_EMAIL` | Firebase Admin Service Account Email | `firebase-adminsdk-xxxxx@legalease-ai-78a55.iam.gserviceaccount.com` |
 | `FIREBASE_PRIVATE_KEY` | Firebase Admin Service Account Private Key | `-----BEGIN PRIVATE KEY-----\nMIIEvgI...\n-----END PRIVATE KEY-----` |
-| `GCS_BUCKET_NAME` | Google Cloud Storage Bucket Name | `legalease-ai-78a55.firebasestorage.app` |
-| `GCP_PROJECT_ID` | GCP Project ID for Vertex AI | `legalease-ai-78a55` |
+| `STORAGE_MODE` | Storage backend mode | `firestore_text_only` (default, Spark-tier) or `gcs` (optional) |
+| `EXTRACTED_TEXT_ENCRYPTION_KEY` | Backend-only AES-256-GCM key (32 bytes, 64-char hex or base64). Required in `firestore_text_only` mode (fails closed if missing). | Generate with `node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"` |
+| `EXTRACTED_TEXT_ENCRYPTION_KEY_ID` | Active encryption key identifier stored on new chunks | `v1` |
+| `EXTRACTED_TEXT_ENCRYPTION_PREVIOUS_KEYS` | Optional JSON map of retired keys for zero-downtime key rotation | `{"v0":"<previous-base64-key>"}` |
+| `GCS_BUCKET_NAME` | Google Cloud Storage Bucket Name (optional — required only when `STORAGE_MODE=gcs`) | *(unset in Spark mode)* |
+| `GCP_PROJECT_ID` | GCP Project ID for Vertex AI (optional) | `legalease-ai-78a55` |
 | `GCP_LOCATION` | Vertex AI Region | `us-central1` |
 | `VERTEX_AI_MODEL` | Verified Gemini Model Identifier (verify in Vertex AI Model Garden; do NOT use retired `gemini-1.0/1.5/2.0*`). Leave blank for deterministic fallback mode. | *(unset until verified)* |
 
@@ -208,10 +215,21 @@ Configure the following environment variables in your Render Dashboard under **E
 | `PORT` | `3001` *(Assigned dynamically by Render)* | Express server port |
 | `NODE_ENV` | `production` | Environment mode (`development`, `production`, `test`). Fails closed to `production` when `RENDER=true` / `RENDER_SERVICE_ID` / `K_SERVICE` is set. |
 | `FRONTEND_URL` | `http://localhost:3000` | Allowed CORS origin(s). Supports comma-separated HTTPS origins (wildcard `*` is ignored with credentials). |
+| `MAX_DOCUMENTS_PER_USER` | `50` | Active document quota enforced atomically per user |
+| `MAX_EXTRACTED_TEXT_BYTES` | `1048576` (1 MiB) | Maximum UTF-8 extracted text size persisted (oversized rejected, never truncated) |
+| `MAX_TEXT_CHUNK_BYTES` | `204800` (200 KiB) | Maximum plaintext UTF-8 chunk size per Firestore document |
+| `MAX_CONCURRENT_EXTRACTIONS` | `2` | Bounded in-memory extraction concurrency semaphore |
+| `EXTRACTION_TIMEOUT_MS` | `30000` | Per-document extraction timeout in milliseconds |
 | `METRICS_TOKEN` | *(unset)* | Bearer token required for `GET /api/health/metrics` in production (`403` otherwise). |
 | `AI_MAX_RETRIES` | `2` (0–3) | Bounded retries for transient AI provider errors |
 | `AI_TIMEOUT_MS` | `25000` (1000–60000) | Per-request AI provider timeout in milliseconds |
 | `AI_MAX_INPUT_CHARS` | `60000` (1000–200000) | Maximum document text characters passed to AI analysis |
+
+### Encryption Key Validation, Rotation & Recovery
+
+- **Validation:** `EXTRACTED_TEXT_ENCRYPTION_KEY` must decode to exactly 32 bytes (64-character hex string or standard base64). Missing or invalid keys cause encryption/decryption to fail closed with `encryption_config_error` (HTTP `503` with a generic message — key material is never logged).
+- **Rotation:** Generate a new key, move the previous active key into `EXTRACTED_TEXT_ENCRYPTION_PREVIOUS_KEYS` under its existing `keyId` (for example `{"v1":"<old-key>"}`), set the new `EXTRACTED_TEXT_ENCRYPTION_KEY`, and bump `EXTRACTED_TEXT_ENCRYPTION_KEY_ID` (for example `v2`). Existing chunks remain readable via `keyId` lookup while new uploads encrypt under `v2`.
+- **Recovery:** Store keys in a secure password manager / Render secret environment (never Git). Losing both the active key and its entry in `EXTRACTED_TEXT_ENCRYPTION_PREVIOUS_KEYS` renders historical encrypted `text_chunks` permanently unreadable (users would need to re-upload documents).
 
 ---
 
@@ -232,8 +250,8 @@ The backend includes an unauthenticated health check endpoint for uptime monitor
   "services": {
     "firebaseAuth": "connected",
     "firestore": "connected",
-    "cloudStorage": "connected",
-    "vertexAI": "connected"
+    "cloudStorage": "disabled",
+    "vertexAI": "fallback_only"
   }
 }
 ```

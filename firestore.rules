@@ -19,6 +19,11 @@ service cloud.firestore {
     match /documents/{documentId} {
       allow read: if request.auth != null && resource.data.userId == request.auth.uid;
       allow create, update, delete: if false;
+
+      // Encrypted extracted-text chunks are strictly server-only (Admin SDK).
+      match /text_chunks/{chunkId} {
+        allow read, write: if false;
+      }
     }
 
     // ─── Analysis results ──────────────────────────────────────

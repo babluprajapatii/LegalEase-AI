@@ -151,63 +151,70 @@ test('Phase13A - DocumentService rejects mismatched MIME/extension, control char
 });
 
 test('Phase13A - DocumentService prevents overwriting COMPLETE docs and enforces storage path scope', async () => {
-  const fsService = new FirestoreService();
-  const storageService = new StorageService();
-  storageService.uploadFileBuffer = async () => undefined;
+  const prevStorageMode = process.env.STORAGE_MODE;
+  process.env.STORAGE_MODE = 'gcs';
+  try {
+    const fsService = new FirestoreService();
+    const storageService = new StorageService();
+    storageService.uploadFileBuffer = async () => undefined;
 
-  const docService = new DocumentService(
-    storageService,
-    new ExtractionService(),
-    fsService,
-    new AIService(),
-  );
+    const docService = new DocumentService(
+      storageService,
+      new ExtractionService(),
+      fsService,
+      new AIService(),
+    );
 
-  const text = 'Section 1. Rent is $2,000 per month due on the first day of the month.';
-  const init = await docService.initiateUpload('owner-1', {
-    filename: 'lease.txt',
-    contentType: 'text/plain',
-    size: Buffer.byteLength(text),
-  });
+    const text = 'Section 1. Rent is $2,000 per month due on the first day of the month.';
+    const init = await docService.initiateUpload('owner-1', {
+      filename: 'lease.txt',
+      contentType: 'text/plain',
+      size: Buffer.byteLength(text),
+    });
 
-  const completed = await docService.confirmAndProcessUpload(
-    init.documentId,
-    'owner-1',
-    Buffer.from(text, 'utf-8'),
-  );
-  assert.equal(completed.processingStatus, ProcessingStatus.COMPLETE);
+    const completed = await docService.confirmAndProcessUpload(
+      init.documentId,
+      'owner-1',
+      Buffer.from(text, 'utf-8'),
+    );
+    assert.equal(completed.processingStatus, ProcessingStatus.COMPLETE);
 
-  await assert.rejects(
-    async () => {
-      await docService.confirmAndProcessUpload(
-        init.documentId,
-        'owner-1',
-        Buffer.from('Tampered replacement content', 'utf-8'),
-      );
-    },
-    /already been processed/,
-  );
+    await assert.rejects(
+      async () => {
+        await docService.confirmAndProcessUpload(
+          init.documentId,
+          'owner-1',
+          Buffer.from('Tampered replacement content', 'utf-8'),
+        );
+      },
+      /already been processed/,
+    );
 
-  await fsService.createDocument({
-    id: 'doc-tampered-path',
-    userId: 'owner-1',
-    filename: 'lease.txt',
-    contentType: 'text/plain',
-    size: 20,
-    uploadDate: new Date(),
-    processingStatus: ProcessingStatus.UPLOADING,
-    storagePath: 'users/other-user/documents/secret/original',
-  });
+    await fsService.createDocument({
+      id: 'doc-tampered-path',
+      userId: 'owner-1',
+      filename: 'lease.txt',
+      contentType: 'text/plain',
+      size: 20,
+      uploadDate: new Date(),
+      processingStatus: ProcessingStatus.UPLOADING,
+      storagePath: 'users/other-user/documents/secret/original',
+    });
 
-  await assert.rejects(
-    async () => {
-      await docService.confirmAndProcessUpload(
-        'doc-tampered-path',
-        'owner-1',
-        Buffer.from(text, 'utf-8'),
-      );
-    },
-    /Access denied/,
-  );
+    await assert.rejects(
+      async () => {
+        await docService.confirmAndProcessUpload(
+          'doc-tampered-path',
+          'owner-1',
+          Buffer.from(text, 'utf-8'),
+        );
+      },
+      /Access denied/,
+    );
+  } finally {
+    if (prevStorageMode === undefined) delete process.env.STORAGE_MODE;
+    else process.env.STORAGE_MODE = prevStorageMode;
+  }
 });
 
 test('Phase13A - FirestoreService.deleteDocument cleans up orphaned comparisons', async () => {

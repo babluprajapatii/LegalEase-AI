@@ -21,11 +21,13 @@ const PRIVACY_SECTIONS: LegalSection[] = [
     id: 'documents-and-processing',
     heading: '2. Uploaded Documents, Storage & Processing',
     paragraphs: [
-      'When you upload a supported document (PDF, DOCX, or TXT up to 10 MB), the file is stored in Google Cloud Storage under your user-scoped path, while document metadata, extracted text, analysis results, comparisons, and Q&A history are stored in Cloud Firestore.',
-      'Your uploaded text and submitted questions are processed to generate plain-language summaries, clause explanations, comparisons, and document-grounded Q&A responses.',
+      'When you upload a supported document (PDF, DOCX, or TXT up to 10 MB), the original file is processed temporarily in backend server memory to extract plain text and is immediately discarded — original binary files are not retained in default Spark-tier storage mode (`STORAGE_MODE=firestore_text_only`).',
+      'Extracted text (up to 1 MiB UTF-8) is split into chunks and stored in Cloud Firestore encrypted at rest using AES-256-GCM under backend-only keys, alongside document metadata, analysis results, comparisons, and Q&A history. If optional Google Cloud Storage mode (`STORAGE_MODE=gcs`) is separately enabled by the operator, uploaded originals may instead be retained under a user-scoped bucket path.',
+      'Your extracted text and submitted questions are processed to generate plain-language summaries, clause explanations, comparisons, and document-grounded Q&A responses.',
     ],
     bullets: [
       'Document access and deletion endpoints verify Firebase authentication and user ownership.',
+      'Encrypted extracted-text chunks cannot be read or written directly by browser clients.',
       'When Google Cloud Vertex AI is unavailable or unconfigured, the application labels deterministic rule-based fallback output instead of live AI output.',
     ],
   },
@@ -48,7 +50,7 @@ const PRIVACY_SECTIONS: LegalSection[] = [
     id: 'third-party-services',
     heading: '5. Infrastructure Services & Contact',
     paragraphs: [
-      'LegalEase AI relies on Firebase Authentication, Cloud Firestore, Google Cloud Storage, and Google Cloud Vertex AI for authentication, storage, and document analysis.',
+      'By default, LegalEase AI uses Firebase Authentication and Cloud Firestore (Spark-tier mode without Google Cloud Storage). Optional Google Cloud Storage and Google Cloud Vertex AI integrations activate only if explicitly configured by the deployment operator.',
       'No dedicated privacy contact email address is currently published in the application configuration.',
     ],
   },

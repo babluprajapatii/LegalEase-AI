@@ -4,6 +4,15 @@ import { DocumentService } from '../../backend/src/services/documentService';
 import { StorageService } from '../../backend/src/services/storageService';
 import { ProcessingStatus } from '../../backend/src/types';
 
+const prevEncryptionKey = process.env.EXTRACTED_TEXT_ENCRYPTION_KEY;
+test.before(() => {
+  process.env.EXTRACTED_TEXT_ENCRYPTION_KEY = Buffer.alloc(32, 0x42).toString('base64');
+});
+test.after(() => {
+  if (prevEncryptionKey === undefined) delete process.env.EXTRACTED_TEXT_ENCRYPTION_KEY;
+  else process.env.EXTRACTED_TEXT_ENCRYPTION_KEY = prevEncryptionKey;
+});
+
 test('Analysis & Upload Fallback - confirmAndProcessUpload with provided buffer completes extraction', async () => {
   const docService = new DocumentService();
   const testUserId = 'user_fallback_test';

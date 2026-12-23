@@ -3,7 +3,18 @@ import assert from 'node:assert/strict';
 import { DocumentService } from '../../backend/src/services/documentService';
 import { ProcessingStatus } from '../../backend/src/types';
 
-process.env.NODE_ENV = 'test';
+const prevNodeEnv = process.env.NODE_ENV;
+const prevEncryptionKey = process.env.EXTRACTED_TEXT_ENCRYPTION_KEY;
+test.before(() => {
+  process.env.NODE_ENV = 'test';
+  process.env.EXTRACTED_TEXT_ENCRYPTION_KEY = Buffer.alloc(32, 0x42).toString('base64');
+});
+test.after(() => {
+  if (prevNodeEnv === undefined) delete process.env.NODE_ENV;
+  else process.env.NODE_ENV = prevNodeEnv;
+  if (prevEncryptionKey === undefined) delete process.env.EXTRACTED_TEXT_ENCRYPTION_KEY;
+  else process.env.EXTRACTED_TEXT_ENCRYPTION_KEY = prevEncryptionKey;
+});
 
 test('Upload Confirm Regression - confirmAndProcessUpload succeeds with valid text buffer', async () => {
   const docService = new DocumentService();

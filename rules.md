@@ -618,63 +618,62 @@ Logs should contain enough information for debugging without exposing private le
 
 ## 19. Database Rules
 
-Firestore must be used for structured metadata and history (per PRD.md §6.11, architecture.md §3.6).
+Firestore is used for structured metadata, analysis history, and — when operating on the Firebase Spark tier (`STORAGE_MODE=firestore_text_only`, default) — AES-256-GCM encrypted extracted-text chunks so the application runs without requiring Google Cloud Storage or Blaze billing.
 
 Rules:
 
 - Every document record MUST include an owner/user identifier.
-- Queries MUST be scoped to authenticated user.
+- Queries MUST be scoped to the authenticated user.
 - Security rules MUST enforce ownership (per architecture.md §9.2).
 - Do not expose unrestricted collection reads.
-- Do not store unnecessary raw legal content in Firestore (store metadata, not full text — per architecture.md §3.6).
-- Validate all data before writing.
-- Use indexes only when necessary (per architecture.md §16.2).
-- Avoid unbounded queries (paginate results).
-- Firestore security rules MUST enforce: `request.auth.uid == userId` for user-scoped documents.
-
-Never write document text content to Firestore. Store only metadata: filename, upload date, processing status, analysis result references.
+- Never persist original uploaded binary files (PDF, DOCX, TXT) in Firestore. Process raw binaries transiently in memory and discard them immediately after extraction.
+- Store extracted text exclusively in the backend-only subcollection `documents/{documentId}/text_chunks/{chunkId}` using authenticated AES-256-GCM encryption (unique 96-bit IV, AAD bound to `userId:documentId:chunkIndex`, backend-only encryption key).
+- Enforce UTF-8 byte-aware chunking (`≤ 200 KiB` plaintext per chunk, `≤ 1 MiB` total extracted text) and reject oversized documents instead of silently truncating them.
+- Keep extracted text out of document-list and client metadata HTTP responses.
+- Deny all direct client access (`allow read, write: if false;`) to `text_chunks`.
+- Disable single-field indexing on encrypted chunk fields (`ciphertext`, `iv`, `authTag`).
+- Enforce a configurable active document quota per user (`MAX_DOCUMENTS_PER_USER=50` default) atomically during upload initiation.
+- Validate all data before writing, use indexes only when necessary, and paginate queries.
+- Firestore security rules MUST enforce: `request.auth.uid == userId` for user-scoped owner reads and block direct client writes to backend-owned collections.
 
 ---
 
 ## 20. Google Cloud Rules
 
-Google services are part of the hackathon evaluation and must be meaningfully used (per PRD.md §8, architecture.md §14).
+Google services are used purposefully with zero mandatory Blaze-only services on the default Spark-tier deployment path.
 
 ### Gemini / Vertex AI
 
-Core GenAI engine. Must power all AI features.
+Optional GenAI engine via `@google/genai` (backend-only; model configured via `VERTEX_AI_MODEL`). When unconfigured or unavailable, deterministic rule-based fallback output is returned and clearly labeled.
 
 ### Firebase Authentication
 
-Authentication and Google OAuth. Must handle all user identity.
+Authentication and Google OAuth. Handles all user identity and ID token verification.
 
-### Cloud Storage
+### Cloud Firestore
 
-Secure document storage. Must store all uploaded files at user-scoped paths.
+Metadata, analysis/Q&A/comparison history, per-user quotas, and (in default `STORAGE_MODE=firestore_text_only`) AES-256-GCM encrypted extracted-text chunks inside `documents/{documentId}/text_chunks/{chunkId}`.
 
-### Firestore
+### Google Cloud Storage (Optional Feature Flag)
 
-Metadata/history. Must store all document metadata and analysis history.
+Disabled by default (`STORAGE_MODE=firestore_text_only`) so deployments operate on the free Firebase Spark plan. Can be enabled optionally via `STORAGE_MODE=gcs` with `GCS_BUCKET_NAME` for signed-URL uploads and original binary retention on Blaze/GCP billing.
 
-### Cloud Run
+### Backend Hosting (Cloud Run / Render)
 
-Backend deployment. Must host all API logic.
+Hosts all Express API logic, ephemeral in-memory extraction, encryption, and optional AI orchestration.
 
-### Cloud Logging/Monitoring
+### Logging / Observability
 
-Observability. Must capture structured logs and metrics.
+Structured JSON stdout logging (redacting document text, keys, tokens, and ciphertext) plus liveness, readiness (`cloudStorage: 'disabled'` when unused), and token-protected daily Firestore usage metrics.
 
 Rules:
 
 - Do not add Google services only for marketing claims.
-- Every listed service MUST have a real technical responsibility (per architecture.md §8.3: "Gemini = the brain, Firebase Auth = the gatekeeper, Cloud Storage = the vault, Firestore = the memory, Cloud Run = the engine, Cloud Logging = the nervous system").
-- Do not expose Google Cloud credentials.
+- Do not enable paid services or automatically upgrade Firebase billing.
+- Do not expose Google Cloud credentials or encryption keys.
 - Use least-privilege service accounts.
 - Keep service configuration environment-based.
 - Handle Google API failures gracefully (per architecture.md §17.1).
-- Each service serves a clear, necessary function — not decorative.
-
-**Hackathon evaluation alignment:** All 6 Google services must be genuinely integrated into working functionality — not stubs or placeholders.
 
 ---
 

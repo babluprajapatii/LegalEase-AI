@@ -14,11 +14,30 @@ const envSchema = z.object({
   FRONTEND_URL: z.string().default('http://localhost:3000'),
   JWT_SECRET: z.string().optional(),
 
-  // Firebase Admin & GCP Storage Configuration
+  // Firebase Admin & Storage Mode Configuration (Phase 14 Spark-Tier Support)
   FIREBASE_PROJECT_ID: z.string().default('legalease-ai-78a55'),
   FIREBASE_CLIENT_EMAIL: z.string().optional(),
   FIREBASE_PRIVATE_KEY: z.string().optional(),
+  STORAGE_MODE: z.enum(['firestore_text_only', 'gcs']).default('firestore_text_only'),
   GCS_BUCKET_NAME: z.string().default('legalease-ai-78a55.firebasestorage.app'),
+  MAX_DOCUMENTS_PER_USER: z.coerce.number().int().min(1).max(1000).default(50),
+  MAX_EXTRACTED_TEXT_BYTES: z.coerce
+    .number()
+    .int()
+    .min(1024)
+    .max(1024 * 1024)
+    .default(1024 * 1024),
+  MAX_TEXT_CHUNK_BYTES: z.coerce
+    .number()
+    .int()
+    .min(1024)
+    .max(200 * 1024)
+    .default(200 * 1024),
+  MAX_CONCURRENT_EXTRACTIONS: z.coerce.number().int().min(1).max(10).default(2),
+  EXTRACTION_TIMEOUT_MS: z.coerce.number().int().min(1000).max(60000).default(30000),
+  EXTRACTED_TEXT_ENCRYPTION_KEY: z.string().optional(),
+  EXTRACTED_TEXT_ENCRYPTION_KEY_ID: z.string().default('v1'),
+  EXTRACTED_TEXT_ENCRYPTION_PREVIOUS_KEYS: z.string().optional(),
 
   // Frontend Firebase Public Config (for context reference)
   NEXT_PUBLIC_FIREBASE_API_KEY: z.string().optional(),
@@ -75,6 +94,16 @@ export function validateEnv(customEnv?: Record<string, unknown>) {
   if (sourceEnv.USE_LOCAL_SECRETS === 'true' && data.NODE_ENV === 'production') {
     console.warn(
       '⚠️ Warning: USE_LOCAL_SECRETS=true is set in production; GCP Secret Manager lookup is bypassed.',
+    );
+  }
+
+  if (
+    data.STORAGE_MODE === 'firestore_text_only' &&
+    data.NODE_ENV === 'production' &&
+    !data.EXTRACTED_TEXT_ENCRYPTION_KEY
+  ) {
+    console.warn(
+      '⚠️ Warning: EXTRACTED_TEXT_ENCRYPTION_KEY is missing while STORAGE_MODE=firestore_text_only; document extraction writes will fail closed until configured.',
     );
   }
 

@@ -300,8 +300,9 @@ export default function SettingsView({
           </div>
 
           <p className="ve-body-lg ve-finding-copy">
-            Documents are stored under your authenticated Firebase account and Google Cloud Storage
-            workspace solely to generate your private reports.
+            Original uploaded files are processed temporarily in server memory and discarded. Only
+            AES-256-GCM encrypted extracted text and report metadata are stored in your private
+            Firebase workspace unless optional Cloud Storage mode is explicitly enabled.
           </p>
 
           <ul className="ve-settings-bullet-list">

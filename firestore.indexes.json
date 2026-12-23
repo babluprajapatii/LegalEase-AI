@@ -1,0 +1,20 @@
+{
+  "indexes": [],
+  "fieldOverrides": [
+    {
+      "collectionGroup": "text_chunks",
+      "fieldPath": "ciphertext",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "text_chunks",
+      "fieldPath": "iv",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "text_chunks",
+      "fieldPath": "authTag",
+      "indexes": []
+    }
+  ]
+}

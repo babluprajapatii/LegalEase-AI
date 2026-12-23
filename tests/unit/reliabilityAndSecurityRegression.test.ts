@@ -142,45 +142,52 @@ test('Reliability - DocumentService lazily recovers extractedText from StorageSe
 });
 
 test('AI Audit - AIService explicitly flags fallback outputs and non-billing service status on synthetic lease sample', async () => {
-  const samplePath = path.resolve(
-    __dirname,
-    '../../frontend/public/samples/sample-lease-agreement.txt',
-  );
-  const sampleContent = fs.readFileSync(samplePath, 'utf-8');
+  const prevKey = process.env.EXTRACTED_TEXT_ENCRYPTION_KEY;
+  process.env.EXTRACTED_TEXT_ENCRYPTION_KEY = Buffer.alloc(32, 0x42).toString('base64');
+  try {
+    const samplePath = path.resolve(
+      __dirname,
+      '../../frontend/public/samples/sample-lease-agreement.txt',
+    );
+    const sampleContent = fs.readFileSync(samplePath, 'utf-8');
 
-  const docService = new DocumentService();
-  assert.ok(sharedDocumentService instanceof DocumentService);
+    const docService = new DocumentService();
+    assert.ok(sharedDocumentService instanceof DocumentService);
 
-  const uploadInit = await docService.initiateUpload('user-sample', {
-    filename: 'sample-lease-agreement.txt',
-    contentType: 'text/plain',
-    size: Buffer.byteLength(sampleContent, 'utf-8'),
-  });
+    const uploadInit = await docService.initiateUpload('user-sample', {
+      filename: 'sample-lease-agreement.txt',
+      contentType: 'text/plain',
+      size: Buffer.byteLength(sampleContent, 'utf-8'),
+    });
 
-  const processed = await docService.confirmAndProcessUpload(
-    uploadInit.documentId,
-    'user-sample',
-    Buffer.from(sampleContent, 'utf-8'),
-  );
-  assert.equal(processed.processingStatus, ProcessingStatus.COMPLETE);
+    const processed = await docService.confirmAndProcessUpload(
+      uploadInit.documentId,
+      'user-sample',
+      Buffer.from(sampleContent, 'utf-8'),
+    );
+    assert.equal(processed.processingStatus, ProcessingStatus.COMPLETE);
 
-  const analysis = await docService.analyzeDocument(uploadInit.documentId, 'user-sample');
-  assert.equal(analysis.modelName, 'rule-based-grounded-fallback');
-  assert.equal(analysis.isFallback, true);
-  assert.equal(analysis.analysisMode, 'fallback');
-  assert.ok(analysis.results.clauses.length > 0);
+    const analysis = await docService.analyzeDocument(uploadInit.documentId, 'user-sample');
+    assert.equal(analysis.modelName, 'rule-based-grounded-fallback');
+    assert.equal(analysis.isFallback, true);
+    assert.equal(analysis.analysisMode, 'fallback');
+    assert.ok(analysis.results.clauses.length > 0);
 
-  const explanation = await docService.explainClause(
-    uploadInit.documentId,
-    'user-sample',
-    'Security Deposit',
-  );
-  assert.equal(explanation.isFallback, true);
-  assert.equal(explanation.analysisMode, 'fallback');
+    const explanation = await docService.explainClause(
+      uploadInit.documentId,
+      'user-sample',
+      'Security Deposit',
+    );
+    assert.equal(explanation.isFallback, true);
+    assert.equal(explanation.analysisMode, 'fallback');
 
-  const aiStatus = new AIService().getServiceStatus();
-  assert.equal(aiStatus.sdkPackage, '@google/genai');
-  assert.equal(aiStatus.sdkDeprecated, false);
+    const aiStatus = new AIService().getServiceStatus();
+    assert.equal(aiStatus.sdkPackage, '@google/genai');
+    assert.equal(aiStatus.sdkDeprecated, false);
+  } finally {
+    if (prevKey === undefined) delete process.env.EXTRACTED_TEXT_ENCRYPTION_KEY;
+    else process.env.EXTRACTED_TEXT_ENCRYPTION_KEY = prevKey;
+  }
 });
 
 test('Frontend Filters & Settings - filter mapping aligns with ProcessingStatus and fake account deletion is removed', () => {

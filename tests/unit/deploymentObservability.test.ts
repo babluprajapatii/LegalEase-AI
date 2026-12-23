@@ -77,9 +77,23 @@ test('deploymentObservability - healthCheckHandler & readinessCheckHandler repor
   if (!savedKey && !savedEmail && !savedCreds) {
     assert.equal(jsonResponse.services.firebaseAuth, 'not_configured');
     assert.equal(jsonResponse.services.firestore, 'not_configured');
-    assert.equal(jsonResponse.services.cloudStorage, 'not_configured');
+    assert.equal(jsonResponse.services.cloudStorage, 'disabled');
     assert.equal(readyMock.getStatus(), 503);
     assert.equal(readyJson.status, 'not_ready');
+  }
+
+  // In explicit GCS mode without credentials, cloudStorage reports 'not_configured'
+  const savedStorageMode = process.env.STORAGE_MODE;
+  process.env.STORAGE_MODE = 'gcs';
+  try {
+    const gcsHealthMock = createMockResponse<HealthCheckResponse>();
+    await healthCheckHandler(mockReq, gcsHealthMock.res);
+    if (!savedKey && !savedEmail && !savedCreds) {
+      assert.equal(gcsHealthMock.getBody()?.services.cloudStorage, 'not_configured');
+    }
+  } finally {
+    if (savedStorageMode === undefined) delete process.env.STORAGE_MODE;
+    else process.env.STORAGE_MODE = savedStorageMode;
   }
 
   // Vertex AI must never claim 'connected' without credentials/probe

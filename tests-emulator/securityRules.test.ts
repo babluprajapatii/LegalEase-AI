@@ -116,6 +116,16 @@ test.beforeEach(async () => {
       userId: OWNER_UID,
       filename: 'synthetic-lease.pdf',
     });
+    await setDoc(doc(db, 'documents', DOC_ID, 'text_chunks', 'chunk_0000'), {
+      userId: OWNER_UID,
+      documentId: DOC_ID,
+      chunkIndex: 0,
+      algorithm: 'aes-256-gcm',
+      keyId: 'v1',
+      iv: 'synthetic-iv',
+      authTag: 'synthetic-tag',
+      ciphertext: 'synthetic-ciphertext',
+    });
     await setDoc(doc(db, 'analyses', ANALYSIS_ID), {
       id: ANALYSIS_ID,
       documentId: DOC_ID,
@@ -194,6 +204,30 @@ test('Active rules — Firestore: blocks all direct client writes on documents, 
     await assertFails(updateDoc(doc(bobDb, col, id), { tampered: true }));
     await assertFails(deleteDoc(doc(bobDb, col, id)));
   }
+});
+
+test('Active rules — Firestore: denies all direct client access to encrypted text_chunks', async () => {
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const aliceDb = testEnv.authenticatedContext(OWNER_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(OTHER_UID).firestore();
+
+  const chunkRef = (db: unknown) => doc(db, 'documents', DOC_ID, 'text_chunks', 'chunk_0000');
+
+  // Unauthenticated denied
+  await assertFails(getDoc(chunkRef(unauthDb)));
+  await assertFails(setDoc(chunkRef(unauthDb), { ciphertext: 'tampered' }));
+  await assertFails(deleteDoc(chunkRef(unauthDb)));
+
+  // Document owner denied (encrypted chunks are backend Admin SDK only)
+  await assertFails(getDoc(chunkRef(aliceDb)));
+  await assertFails(setDoc(doc(aliceDb, 'documents', DOC_ID, 'text_chunks', 'chunk_9999'), { userId: OWNER_UID }));
+  await assertFails(updateDoc(chunkRef(aliceDb), { ciphertext: 'tampered' }));
+  await assertFails(deleteDoc(chunkRef(aliceDb)));
+
+  // Cross-user denied
+  await assertFails(getDoc(chunkRef(bobDb)));
+  await assertFails(setDoc(chunkRef(bobDb), { userId: OTHER_UID }));
+  await assertFails(deleteDoc(chunkRef(bobDb)));
 });
 
 test('Active rules — Firestore: blocks all direct client user profile writes and deletes', async () => {
@@ -308,6 +342,22 @@ test('Active rules — Backend Admin SDK: full CRUD compatibility works under em
     const docRef = db.collection('documents').doc('admin_doc_001');
     await docRef.set({ id: 'admin_doc_001', userId: OWNER_UID, filename: 'admin.pdf' });
     assert.equal((await docRef.get()).exists, true);
+
+    const chunkRef = db.collection('documents').doc('admin_doc_001').collection('text_chunks').doc('chunk_0000');
+    await chunkRef.set({
+      userId: OWNER_UID,
+      documentId: 'admin_doc_001',
+      chunkIndex: 0,
+      algorithm: 'aes-256-gcm',
+      keyId: 'v1',
+      iv: 'admin-iv',
+      authTag: 'admin-tag',
+      ciphertext: 'admin-ciphertext',
+    });
+    assert.equal((await chunkRef.get()).exists, true);
+    await chunkRef.delete();
+    assert.equal((await chunkRef.get()).exists, false);
+
     await docRef.delete();
     assert.equal((await docRef.get()).exists, false);
 

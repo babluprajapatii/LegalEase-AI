@@ -4,6 +4,8 @@ import { getFirebaseAdmin, getFirebaseAuth, getFirestoreDb } from '../config/fir
 import { getGCSBucket } from '../config/storage';
 import { env } from '../config/env';
 import { aiService, AIServiceStatus } from '../services/aiService';
+import { documentService } from '../services/documentService';
+import { resolveEncryptionKeyring } from '../utils/textEncryption';
 import { formatSafeError, logger } from '../utils/logging';
 
 const startTime = Date.now();
@@ -41,6 +43,7 @@ export type DependencyStatus =
   | 'connected'
   | 'configured'
   | 'not_configured'
+  | 'disabled'
   | 'bucket_missing'
   | 'unavailable'
   | 'fallback_only'
@@ -64,6 +67,7 @@ export interface HealthCheckResponse {
     firebaseAuth: DependencyStatus;
     firestore: DependencyStatus;
     cloudStorage: DependencyStatus;
+    encryption?: DependencyStatus;
     vertexAI: DependencyStatus;
   };
   ai?: AIServiceStatus;
@@ -81,6 +85,12 @@ export interface MetricsResponse {
     totalRequestsProcessed: number;
     activeSessionsCount: number;
     averageResponseTimeMs: number;
+    firestoreDailyUsage?: {
+      dateUtc: string;
+      reads: number;
+      writes: number;
+      deletes: number;
+    };
   };
 }
 
@@ -143,8 +153,9 @@ async function evaluateDependencies(): Promise<{
     }
   }
 
-  let cloudStorage: DependencyStatus = 'not_configured';
-  if (env.GCS_BUCKET_NAME && hasCredentials) {
+  const storageMode = process.env.STORAGE_MODE || env.STORAGE_MODE;
+  let cloudStorage: DependencyStatus = storageMode === 'gcs' ? 'not_configured' : 'disabled';
+  if (storageMode === 'gcs' && env.GCS_BUCKET_NAME && hasCredentials) {
     if (isTest) {
       cloudStorage = 'configured';
     } else {
@@ -162,25 +173,35 @@ async function evaluateDependencies(): Promise<{
     }
   }
 
+  let encryption: DependencyStatus = storageMode === 'firestore_text_only' ? 'not_configured' : 'disabled';
+  if (storageMode === 'firestore_text_only') {
+    try {
+      resolveEncryptionKeyring(process.env);
+      encryption = 'configured';
+    } catch {
+      encryption = 'not_configured';
+    }
+  }
+
   // Non-billing diagnostic check — never invokes generateContent on health probes
   const aiStatus = aiService.getServiceStatus();
   const vertexAI: DependencyStatus = aiStatus.runtimeStatus;
 
+  const storageReady = storageMode === 'gcs' ? cloudStorage === 'connected' : encryption === 'configured';
+  const storageUnavailable =
+    storageMode === 'gcs' && (cloudStorage === 'unavailable' || cloudStorage === 'bucket_missing');
+
   const coreReady =
-    firebaseAuth === 'configured' &&
-    firestore === 'connected' &&
-    cloudStorage === 'connected';
+    firebaseAuth === 'configured' && firestore === 'connected' && storageReady;
   const coreUnavailable =
-    firebaseAuth === 'unavailable' ||
-    firestore === 'unavailable' ||
-    cloudStorage === 'unavailable' ||
-    cloudStorage === 'bucket_missing';
+    firebaseAuth === 'unavailable' || firestore === 'unavailable' || storageUnavailable;
 
   return {
     services: {
       firebaseAuth,
       firestore,
       cloudStorage,
+      encryption,
       vertexAI,
     },
     aiStatus,
@@ -325,6 +346,7 @@ export async function metricsHandler(req: Request, res: Response): Promise<void>
         totalRequestsProcessed,
         activeSessionsCount: inFlightRequests,
         averageResponseTimeMs,
+        firestoreDailyUsage: documentService.getDailyFirestoreUsage(),
       },
     };
 

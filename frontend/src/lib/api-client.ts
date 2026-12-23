@@ -105,6 +105,8 @@ export async function upsertUser(token: string) {
 
 export interface InitiateUploadResponse {
   documentId: string;
+  uploadMode?: 'direct_binary' | 'gcs_signed_url';
+  uploadUrl?: string;
   signedUploadUrl: string;
   storagePath: string;
   processingStatus: string;
@@ -207,6 +209,64 @@ export function isSafeSignedUploadUrl(rawUrl: string): boolean {
   } catch {
     return false;
   }
+}
+
+export function uploadBinary(
+  token: string,
+  documentId: string,
+  file: File,
+  onProgress?: UploadProgressCallback,
+): Promise<DocumentMetadata> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open(
+      'POST',
+      `${API_URL}/documents/${encodeURIComponent(documentId)}/upload-binary`,
+      true,
+    );
+    xhr.timeout = LONG_FETCH_TIMEOUT_MS;
+    xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+    xhr.setRequestHeader('Content-Type', file.type || 'application/octet-stream');
+
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable && onProgress) {
+        onProgress(event.loaded, event.total);
+      }
+    };
+
+    xhr.onload = () => {
+      let parsed: ApiResponse<DocumentMetadata> | null = null;
+      try {
+        parsed = JSON.parse(xhr.responseText) as ApiResponse<DocumentMetadata>;
+      } catch {
+        parsed = null;
+      }
+
+      if (xhr.status >= 200 && xhr.status < 300 && parsed?.data) {
+        resolve(parsed.data);
+        return;
+      }
+
+      const detail =
+        parsed?.message ||
+        parsed?.error ||
+        (xhr.status === 413
+          ? 'File size exceeds maximum allowed limit of 10 MB.'
+          : xhr.status === 429
+            ? 'Document limit or upload rate limit reached. Please try again later.'
+            : `Upload failed with status ${xhr.status}`);
+      reject(new Error(detail));
+    };
+
+    xhr.ontimeout = () =>
+      reject(
+        new Error(
+          'The LegalEase-AI server took too long to process your upload. Please try again.',
+        ),
+      );
+    xhr.onerror = () => reject(new Error('Upload failed due to network error'));
+    xhr.send(file);
+  });
 }
 
 export function uploadToStorage(

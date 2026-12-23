@@ -8,7 +8,12 @@ import UploadView, {
   type UploadUiStage,
 } from '../../components/verdant/UploadView';
 import { useAuth } from '../../lib/auth-context';
-import { initiateUpload, uploadToStorage, confirmUpload } from '../../lib/api-client';
+import {
+  initiateUpload,
+  uploadBinary,
+  uploadToStorage,
+  confirmUpload,
+} from '../../lib/api-client';
 import type { DocumentMetadata } from '../../lib/api';
 import { validateClientFile } from '../../utils/clientUploadValidation';
 
@@ -160,30 +165,54 @@ function UploadContent() {
         selectedFile.size,
       );
 
-      let directGcsUploadFailed = false;
-      setTransferMode('gcs');
-      try {
-        await uploadToStorage(uploadData.signedUploadUrl, selectedFile, (loaded, total) => {
-          const denominator = total > 0 ? total : selectedFile.size;
-          setLoadedBytes(loaded);
-          setTotalBytes(denominator);
-          if (denominator > 0) {
-            setProgress(Math.min(100, Math.round((loaded / denominator) * 100)));
-          }
-        });
-      } catch {
-        // Direct GCS CORS or network failure: fall back to server-side buffer transfer.
-        directGcsUploadFailed = true;
-      }
+      let result: DocumentMetadata;
 
-      let base64Data: string | undefined;
-      if (directGcsUploadFailed) {
-        setTransferMode('fallback');
-        base64Data = await readFileAsBase64(selectedFile);
-      }
+      if (uploadData.uploadMode === 'direct_binary' || !uploadData.signedUploadUrl) {
+        // Spark-tier direct binary upload: zero Base64 bloat, zero GCS dependency.
+        setTransferMode('direct');
+        result = await uploadBinary(
+          token,
+          uploadData.documentId,
+          selectedFile,
+          (loaded, total) => {
+            const denominator = total > 0 ? total : selectedFile.size;
+            setLoadedBytes(loaded);
+            setTotalBytes(denominator);
+            if (denominator > 0) {
+              const pct = Math.min(100, Math.round((loaded / denominator) * 100));
+              setProgress(pct);
+              if (pct >= 100) {
+                setStage('extracting');
+              }
+            }
+          },
+        );
+      } else {
+        let directGcsUploadFailed = false;
+        setTransferMode('gcs');
+        try {
+          await uploadToStorage(uploadData.signedUploadUrl, selectedFile, (loaded, total) => {
+            const denominator = total > 0 ? total : selectedFile.size;
+            setLoadedBytes(loaded);
+            setTotalBytes(denominator);
+            if (denominator > 0) {
+              setProgress(Math.min(100, Math.round((loaded / denominator) * 100)));
+            }
+          });
+        } catch {
+          // Direct GCS CORS or network failure: fall back to server-side buffer transfer.
+          directGcsUploadFailed = true;
+        }
 
-      setStage('extracting');
-      const result = await confirmUpload(token, uploadData.documentId, base64Data);
+        let base64Data: string | undefined;
+        if (directGcsUploadFailed) {
+          setTransferMode('fallback');
+          base64Data = await readFileAsBase64(selectedFile);
+        }
+
+        setStage('extracting');
+        result = await confirmUpload(token, uploadData.documentId, base64Data);
+      }
 
       if (result.processingStatus === 'failed') {
         setError(

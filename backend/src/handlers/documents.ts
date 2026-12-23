@@ -1,10 +1,19 @@
-import { Router, Response } from 'express';
+import express, { Router, Response } from 'express';
 import { body } from 'express-validator';
 import { validate } from '../middleware/validation';
 import { authenticateToken, AuthenticatedRequest } from '../middleware/auth';
-import { aiRateLimitMiddleware } from '../middleware/rateLimit';
+import { aiRateLimitMiddleware, uploadRateLimitMiddleware } from '../middleware/rateLimit';
 import { documentService } from '../services/documentService';
+import type { ExtendedDocumentMetadata } from '../services/firestoreService';
 import { formatSafeError, logger } from '../utils/logging';
+
+function sanitizeDocumentResponse<T extends Partial<ExtendedDocumentMetadata>>(
+  doc: T,
+): Omit<T, 'extractedText'> {
+  const clone = { ...doc };
+  delete clone.extractedText;
+  return clone;
+}
 
 const router = Router();
 const MAX_UPLOAD_SIZE_BYTES = 10 * 1024 * 1024;
@@ -52,6 +61,39 @@ function sendDocumentRouteError(
     res.status(400).json({ success: false, error: message });
     return;
   }
+  if (message.includes('quota_exceeded')) {
+    res.status(429).json({
+      success: false,
+      error: 'quota_exceeded',
+      message: message.replace(/^quota_exceeded:\s*/i, ''),
+    });
+    return;
+  }
+  if (message.includes('extraction_limit_exceeded') || message.includes('DOCX_LIMIT_EXCEEDED')) {
+    res.status(422).json({
+      success: false,
+      error: 'extraction_limit_exceeded',
+      message: message.replace(/^(extraction_limit_exceeded|DOCX_LIMIT_EXCEEDED):\s*/i, ''),
+    });
+    return;
+  }
+  if (message.includes('server_busy')) {
+    res.status(503).json({
+      success: false,
+      error: 'server_busy',
+      message: 'Document extraction queue is busy. Please retry in a few seconds.',
+    });
+    return;
+  }
+  if (message.includes('encryption_config_error')) {
+    logger.error(logLabel, { ...context, error: safeErr });
+    res.status(503).json({
+      success: false,
+      error: 'service_configuration_error',
+      message: 'Document persistence service is not properly configured.',
+    });
+    return;
+  }
   if (message.includes('partial_delete_incomplete')) {
     logger.warn(logLabel, { ...context, error: safeErr });
     res.status(503).json({
@@ -95,6 +137,7 @@ function sendDocumentRouteError(
 router.post(
   '/upload',
   authenticateToken,
+  uploadRateLimitMiddleware,
   body('filename').notEmpty().withMessage('Filename is required'),
   body('contentType').notEmpty().withMessage('contentType is required'),
   body('size').isNumeric().withMessage('size must be numeric'),
@@ -149,12 +192,94 @@ router.post(
 );
 
 /**
+ * POST /api/documents/:id/upload-binary
+ * Primary Spark-tier direct binary upload (zero Base64 inflation, supports full 10 MB).
+ * Processes uploaded file transiently in memory and persists AES-256-GCM encrypted text chunks.
+ */
+router.post(
+  '/:id/upload-binary',
+  authenticateToken,
+  uploadRateLimitMiddleware,
+  express.raw({
+    type: [
+      'application/pdf',
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      'application/docx',
+      'text/plain',
+      'application/octet-stream',
+    ],
+    limit: '10mb',
+  }),
+  async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+    try {
+      if (!req.user) {
+        res.status(401).json({ success: false, error: 'Authentication required' });
+        return;
+      }
+
+      const documentId = parseDocumentIdParam(req.params.id);
+      if (!documentId) {
+        res.status(400).json({ success: false, error: 'Invalid document ID' });
+        return;
+      }
+
+      if (!Buffer.isBuffer(req.body) || req.body.length === 0) {
+        res.status(400).json({
+          success: false,
+          error: 'Binary file body is required (must be between 1 byte and 10 MB)',
+        });
+        return;
+      }
+
+      if (req.body.length > MAX_UPLOAD_SIZE_BYTES) {
+        res.status(413).json({
+          success: false,
+          error: 'File size exceeds maximum allowed limit of 10 MB',
+        });
+        return;
+      }
+
+      const updatedMetadata = await documentService.confirmAndProcessUpload(
+        documentId,
+        req.user.uid,
+        req.body,
+      );
+
+      if (updatedMetadata.processingStatus === 'failed') {
+        res.status(422).json({
+          success: false,
+          error: 'Document processing failed',
+          details: updatedMetadata.errorMessage,
+          data: sanitizeDocumentResponse(updatedMetadata),
+        });
+        return;
+      }
+
+      res.status(200).json({
+        success: true,
+        data: sanitizeDocumentResponse(updatedMetadata),
+        message: 'Document extraction and processing complete',
+      });
+    } catch (error: unknown) {
+      sendDocumentRouteError(
+        res,
+        error,
+        'Direct binary upload processing failed',
+        'Internal server error',
+        { documentId: req.params.id },
+      );
+    }
+  },
+);
+
+/**
  * POST /api/documents/:id/confirm
- * Confirms direct upload and triggers extraction & processing pipeline.
+ * Confirms direct upload and triggers extraction & processing pipeline (Base64 fallback compatible).
  */
 router.post(
   '/:id/confirm',
   authenticateToken,
+  uploadRateLimitMiddleware,
   async (req: AuthenticatedRequest, res: Response): Promise<void> => {
     try {
       if (!req.user) {
@@ -205,14 +330,14 @@ router.post(
           success: false,
           error: 'Document processing failed',
           details: updatedMetadata.errorMessage,
-          data: updatedMetadata,
+          data: sanitizeDocumentResponse(updatedMetadata),
         });
         return;
       }
 
       res.status(200).json({
         success: true,
-        data: updatedMetadata,
+        data: sanitizeDocumentResponse(updatedMetadata),
         message: 'Document extraction and processing complete',
       });
     } catch (error: unknown) {
@@ -258,7 +383,7 @@ router.get(
 
       res.status(200).json({
         success: true,
-        data: documents,
+        data: documents.map((d) => sanitizeDocumentResponse(d)),
       });
     } catch (error: unknown) {
       sendDocumentRouteError(res, error, 'Document listing failed', 'Internal server error', {
@@ -369,7 +494,7 @@ router.get(
 
       res.status(200).json({
         success: true,
-        data: document,
+        data: sanitizeDocumentResponse(document),
       });
     } catch (error: unknown) {
       sendDocumentRouteError(res, error, 'Document retrieval failed', 'Internal server error', {

@@ -24,7 +24,7 @@ export type UploadUiStage =
   | 'complete'
   | 'failed';
 
-export type UploadTransferMode = 'initiating' | 'gcs' | 'fallback';
+export type UploadTransferMode = 'initiating' | 'direct' | 'gcs' | 'fallback';
 
 export interface SelectedUploadFileInfo {
   name: string;
@@ -371,7 +371,7 @@ export default function UploadView({
                     ? `Uploading ${selectedFile.name} via backend fallback…`
                     : `Uploading ${selectedFile.name}…`}
               </span>
-              {transferMode === 'gcs' ? (
+              {transferMode === 'gcs' || transferMode === 'direct' ? (
                 <span className="ve-upload-pct">
                   {clampedProgress}% ({formatUploadBytes(loadedBytes)} /{' '}
                   {formatUploadBytes(totalBytes || selectedFile.size)})
@@ -387,7 +387,9 @@ export default function UploadView({
               aria-label="Document upload progress"
               aria-valuemin={0}
               aria-valuemax={100}
-              aria-valuenow={transferMode === 'gcs' ? clampedProgress : undefined}
+              aria-valuenow={
+                transferMode === 'gcs' || transferMode === 'direct' ? clampedProgress : undefined
+              }
             >
               <div
                 className={`ve-upload-bar-fill${isIndeterminateUpload ? ' is-indeterminate' : ''}`}
@@ -583,7 +585,9 @@ export default function UploadView({
             <Link href="/privacy" className="ve-upload-privacy-link">
               Privacy Policy
             </Link>
-            . Documents are stored solely for your account. Educational comprehension tool only — not an attorney or legal advice.
+            . Uploaded files are processed temporarily in memory and not retained; encrypted
+            extracted text is stored solely for your account. Educational comprehension tool only —
+            not an attorney or legal advice.
           </p>
         </div>
       </section>

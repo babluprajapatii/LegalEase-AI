@@ -138,46 +138,60 @@ test('PDF Extraction - DOCX and TXT extraction remain fully functional', async (
 });
 
 test('PDF Upload Pipeline - Server-side fallback processes valid PDF successfully', async () => {
-  const docService = new DocumentService();
-  const testUserId = 'user_pdf_test';
+  const prevKey = process.env.EXTRACTED_TEXT_ENCRYPTION_KEY;
+  process.env.EXTRACTED_TEXT_ENCRYPTION_KEY = Buffer.alloc(32, 0x42).toString('base64');
+  try {
+    const docService = new DocumentService();
+    const testUserId = 'user_pdf_test';
 
-  const uploadResult = await docService.initiateUpload(testUserId, {
-    filename: 'consulting_agreement.pdf',
-    contentType: 'application/pdf',
-    size: 500,
-  });
+    const uploadResult = await docService.initiateUpload(testUserId, {
+      filename: 'consulting_agreement.pdf',
+      contentType: 'application/pdf',
+      size: 500,
+    });
 
-  const pdfBuffer = createSyntheticPdf('Consulting Agreement Confidentiality Clause');
+    const pdfBuffer = createSyntheticPdf('Consulting Agreement Confidentiality Clause');
 
-  const confirmResult = await docService.confirmAndProcessUpload(
-    uploadResult.documentId,
-    testUserId,
-    pdfBuffer,
-  );
+    const confirmResult = await docService.confirmAndProcessUpload(
+      uploadResult.documentId,
+      testUserId,
+      pdfBuffer,
+    );
 
-  assert.equal(confirmResult.processingStatus, ProcessingStatus.COMPLETE);
-  assert.ok(confirmResult.extractedText?.includes('Consulting Agreement'));
+    assert.equal(confirmResult.processingStatus, ProcessingStatus.COMPLETE);
+    assert.ok(confirmResult.extractedText?.includes('Consulting Agreement'));
+  } finally {
+    if (prevKey === undefined) delete process.env.EXTRACTED_TEXT_ENCRYPTION_KEY;
+    else process.env.EXTRACTED_TEXT_ENCRYPTION_KEY = prevKey;
+  }
 });
 
 test('PDF Upload Pipeline - Wrong user access is denied for PDF documents', async () => {
-  const docService = new DocumentService();
-  const ownerId = 'user_pdf_owner';
-  const intruderId = 'user_pdf_intruder';
+  const prevKey = process.env.EXTRACTED_TEXT_ENCRYPTION_KEY;
+  process.env.EXTRACTED_TEXT_ENCRYPTION_KEY = Buffer.alloc(32, 0x42).toString('base64');
+  try {
+    const docService = new DocumentService();
+    const ownerId = 'user_pdf_owner';
+    const intruderId = 'user_pdf_intruder';
 
-  const uploadResult = await docService.initiateUpload(ownerId, {
-    filename: 'private_financials.pdf',
-    contentType: 'application/pdf',
-    size: 400,
-  });
+    const uploadResult = await docService.initiateUpload(ownerId, {
+      filename: 'private_financials.pdf',
+      contentType: 'application/pdf',
+      size: 400,
+    });
 
-  const pdfBuffer = createSyntheticPdf('Private Financial Statements');
+    const pdfBuffer = createSyntheticPdf('Private Financial Statements');
 
-  await assert.rejects(
-    async () => {
-      await docService.confirmAndProcessUpload(uploadResult.documentId, intruderId, pdfBuffer);
-    },
-    (err: Error) => {
-      return err.message.includes('Access denied');
-    },
-  );
+    await assert.rejects(
+      async () => {
+        await docService.confirmAndProcessUpload(uploadResult.documentId, intruderId, pdfBuffer);
+      },
+      (err: Error) => {
+        return err.message.includes('Access denied');
+      },
+    );
+  } finally {
+    if (prevKey === undefined) delete process.env.EXTRACTED_TEXT_ENCRYPTION_KEY;
+    else process.env.EXTRACTED_TEXT_ENCRYPTION_KEY = prevKey;
+  }
 });
