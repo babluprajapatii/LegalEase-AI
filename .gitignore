@@ -31,6 +31,7 @@ stitch/
 serviceAccountKey*.json
 firebase-adminsdk*.json
 gcp-keyfile*.json
+.firebaserc
 
 # Logs (Winston, npm, etc.)
 *.log
