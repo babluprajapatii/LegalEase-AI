@@ -17,7 +17,7 @@ import {
   type AIProviderOutcome,
   type AIProviderStatus,
 } from './ai/provider';
-import { GoogleGenAIProvider } from './ai/googleGenAIProvider';
+import { createConfiguredAIProvider } from './ai/providerFactory';
 import {
   sanitizeAiOutputText,
   validatePageNumber,
@@ -207,7 +207,7 @@ function outcomeFromError(error: unknown): AIProviderOutcome {
 function describeFallbackReason(outcome: AIProviderOutcome): string {
   switch (outcome) {
     case 'not_configured':
-      return 'Rule-based grounded fallback was used because no live Vertex AI model is configured.';
+      return 'Rule-based grounded fallback was used because no generative AI provider is enabled.';
     case 'unsupported_model':
       return 'Rule-based grounded fallback was used because the configured AI model is retired or unavailable.';
     case 'auth_failed':
@@ -221,7 +221,7 @@ function describeFallbackReason(outcome: AIProviderOutcome): string {
     case 'insufficient_info':
       return 'Document text was too brief or lacked sufficient extractable content for comprehensive analysis.';
     default:
-      return 'Rule-based grounded fallback was used because live Vertex AI generation was unavailable.';
+      return 'Rule-based grounded fallback was used because generative AI inference was unavailable.';
   }
 }
 
@@ -232,7 +232,7 @@ export class AIService {
   private readonly inFlightComparisons = new Map<string, Promise<ComparisonOutput>>();
 
   constructor(provider?: AIProvider, options: { maxAnalysisInputChars?: number } = {}) {
-    this.provider = provider || new GoogleGenAIProvider();
+    this.provider = provider || createConfiguredAIProvider();
     this.maxAnalysisInputChars = options.maxAnalysisInputChars ?? DEFAULT_ANALYSIS_MAX_INPUT_CHARS;
   }
 

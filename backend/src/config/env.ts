@@ -47,8 +47,16 @@ const envSchema = z.object({
   NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID: z.string().optional(),
   NEXT_PUBLIC_FIREBASE_APP_ID: z.string().optional(),
 
-  // Phase 13B Gemini / Vertex AI Configuration (@google/genai)
-  // No hardcoded unverified production model default: leave unset to use honest fallback until verified.
+  // Phase 16 Zero-Cost Provider Architecture & Legacy Vertex AI Config
+  // Default is explicitly `rule-based-fallback`. Paid Vertex AI is NEVER selected automatically.
+  AI_PROVIDER: z.enum(['rule-based-fallback', 'ollama', 'vertex-ai']).default('rule-based-fallback'),
+  OLLAMA_BASE_URL: z.string().default('http://127.0.0.1:11434'),
+  OLLAMA_MODEL: z.string().default('qwen2.5:7b'),
+  OLLAMA_NUM_CTX: z.coerce.number().int().min(1024).max(32768).default(8192),
+  OLLAMA_TIMEOUT_MS: z.coerce.number().int().min(1000).max(120000).default(60000),
+
+  // Phase 13B Gemini / Vertex AI Configuration (@google/genai — inactive unless AI_PROVIDER=vertex-ai)
+  // No hardcoded unverified production model default: leave unset unless billing & model are approved.
   GCP_PROJECT_ID: z.string().default('legalease-ai-78a55'),
   GCP_LOCATION: z.string().default('us-central1'),
   VERTEX_AI_MODEL: z.string().optional(),

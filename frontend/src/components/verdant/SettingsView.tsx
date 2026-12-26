@@ -256,7 +256,9 @@ export default function SettingsView({
 
           <p className="ve-body-lg ve-finding-copy">
             LegalEase AI is an educational, document-grounded comprehension aid. It is not an
-            attorney and does not provide legal advice.
+            attorney and does not provide legal advice. By default, analysis uses built-in
+            deterministic fallback rules; local Ollama inference is optional and cloud auth/storage
+            remain online services.
           </p>
 
           <ul className="ve-settings-bullet-list">

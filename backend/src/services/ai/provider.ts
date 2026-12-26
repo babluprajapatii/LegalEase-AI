@@ -38,8 +38,10 @@ export class AIProviderError extends Error {
   }
 }
 
+export type AIProviderId = 'rule-based-fallback' | 'ollama' | 'vertex-ai';
+
 export interface AIProviderStatus {
-  provider: 'vertex-ai' | 'rule-based-fallback';
+  provider: AIProviderId;
   sdkPackage: string;
   sdkDeprecated: boolean;
   modelName: string | null;

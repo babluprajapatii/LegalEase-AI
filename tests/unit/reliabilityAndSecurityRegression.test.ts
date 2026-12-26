@@ -182,7 +182,8 @@ test('AI Audit - AIService explicitly flags fallback outputs and non-billing ser
     assert.equal(explanation.analysisMode, 'fallback');
 
     const aiStatus = new AIService().getServiceStatus();
-    assert.equal(aiStatus.sdkPackage, '@google/genai');
+    assert.equal(aiStatus.provider, 'rule-based-fallback');
+    assert.equal(aiStatus.sdkPackage, 'built-in');
     assert.equal(aiStatus.sdkDeprecated, false);
   } finally {
     if (prevKey === undefined) delete process.env.EXTRACTED_TEXT_ENCRYPTION_KEY;

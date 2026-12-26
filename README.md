@@ -60,7 +60,7 @@ Existing consumer tools either lack strict grounding (leading to dangerous AI ha
     ├── Authentication: Firebase Admin SDK 14.7.0 (ID Token Verification)
     ├── Storage Mode: firestore_text_only (Default, Spark-tier — ephemeral binary + AES-256-GCM chunks) | optional gcs (Google Cloud Storage 8.4.0)
     ├── Database: Google Cloud Firestore 9.4.1 (Metadata, History, Quotas & Encrypted text_chunks)
-    ├── AI Orchestration: @google/genai 3.12.0 on Vertex AI (model via VERTEX_AI_MODEL; honest fallback)
+    ├── AI Orchestration: Explicit AI_PROVIDER (default: rule-based-fallback | optional local loopback ollama w/ qwen2.5:7b | inactive vertex-ai via @google/genai 3.12.0)
     └── Deployment: Render (Web Service, Dockerfile node:24-alpine)
 ```
 
@@ -221,9 +221,28 @@ Configure the following environment variables in your Render Dashboard under **E
 | `MAX_CONCURRENT_EXTRACTIONS` | `2` | Bounded in-memory extraction concurrency semaphore |
 | `EXTRACTION_TIMEOUT_MS` | `30000` | Per-document extraction timeout in milliseconds |
 | `METRICS_TOKEN` | *(unset)* | Bearer token required for `GET /api/health/metrics` in production (`403` otherwise). |
+| `AI_PROVIDER` | `rule-based-fallback` | Explicit provider selection (`rule-based-fallback`, `ollama`, or `vertex-ai`). Paid Vertex AI is never selected automatically. |
+| `OLLAMA_BASE_URL` | `http://127.0.0.1:11434` | Loopback-only Ollama endpoint (`127.0.0.1`, `localhost`, or `[::1]`; non-loopback hosts & redirects rejected). |
+| `OLLAMA_MODEL` | `qwen2.5:7b` | Local quantized model candidate (use `qwen2.5:3b` if memory is constrained on 16 GB shared RAM). |
+| `OLLAMA_NUM_CTX` | `8192` | Context window size for local inference (bounded `1024–32768`). |
+| `OLLAMA_TIMEOUT_MS` | `60000` | Timeout in milliseconds for local inference requests (`1000–120000`). |
 | `AI_MAX_RETRIES` | `2` (0–3) | Bounded retries for transient AI provider errors |
-| `AI_TIMEOUT_MS` | `25000` (1000–60000) | Per-request AI provider timeout in milliseconds |
+| `AI_TIMEOUT_MS` | `25000` (1000–60000) | Per-request cloud AI provider timeout in milliseconds |
 | `AI_MAX_INPUT_CHARS` | `60000` (1000–200000) | Maximum document text characters passed to AI analysis |
+
+### Local Zero-Cost AI Setup (Optional Ollama on Developer Machine)
+
+> **Privacy boundary:** Local Ollama keeps **AI inference** on your loopback host (`127.0.0.1`), but **Firebase Authentication and Cloud Firestore remain cloud-hosted services** — the full application is not offline. Local Ollama cannot run on Render Free (`512 MB RAM`).
+
+On an **AMD Ryzen 7 7840HS / 16 GB DDR5 / Radeon 780M** laptop:
+1. Install Ollama and ensure current AMD Adrenalin drivers (or Vulkan/ROCm on Linux) are available so inference uses the iGPU (`~15–30 tok/s` for 7B/8B Q4 vs `<5 tok/s` on CPU fallback).
+2. Pull the initial Apache-2.0 candidate model (or smaller `3b` fallback if RAM is tight):
+   ```powershell
+   ollama pull qwen2.5:7b
+   # Smaller memory fallback:
+   # ollama pull qwen2.5:3b
+   ```
+3. Set `AI_PROVIDER=ollama` in your local backend `.env` (keep `AI_PROVIDER=rule-based-fallback` on Render Free). Keep Ollama bound to `127.0.0.1:11434` — never expose it publicly.
 
 ### Encryption Key Validation, Rotation & Recovery
 

@@ -71,7 +71,8 @@ test('deploymentObservability - healthCheckHandler & readinessCheckHandler repor
   assert.ok(typeof jsonResponse.uptimeSeconds === 'number');
   assert.notEqual(jsonResponse.status, 'healthy');
   assert.ok(jsonResponse.ai);
-  assert.equal(jsonResponse.ai.sdkPackage, '@google/genai');
+  assert.equal(jsonResponse.ai.provider, 'rule-based-fallback');
+  assert.equal(jsonResponse.ai.sdkPackage, 'built-in');
   assert.equal(jsonResponse.ai.sdkDeprecated, false);
 
   if (!savedKey && !savedEmail && !savedCreds) {
